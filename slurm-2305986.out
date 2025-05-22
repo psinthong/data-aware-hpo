@@ -1,0 +1,73 @@
+Python: /home/achrtree/.conda/envs/dlrm/bin/python
+Ray version: 2.46.0
+IP Head: lanta-g-010:6379
+Starting HEAD at lanta-g-010
+[2025-05-22 00:08:29,985 W 27078 27078] gcs_rpc_client.h:151: Failed to connect to GCS at address lanta-g-010:6379 within 5 seconds.
+Starting WORKER 1 at lanta-g-016
+2025-05-22 00:08:24,963	INFO usage_lib.py:467 -- Usage stats collection is enabled by default without user confirmation because this terminal is detected to be non-interactive. To disable this, add `--disable-usage-stats` to the command that starts the cluster, or run the following command: `ray disable-usage-stats` before starting the cluster. See https://docs.ray.io/en/master/cluster/usage-stats.html for more details.
+2025-05-22 00:08:24,963	INFO scripts.py:971 -- [37mLocal node IP[39m: [1mlanta-g-010[22m
+Traceback (most recent call last):
+  File "/home/achrtree/.conda/envs/dlrm/bin/ray", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/scripts/scripts.py", line 2800, in main
+    return cli()
+           ^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/click/core.py", line 1442, in __call__
+    return self.main(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/click/core.py", line 1363, in main
+    rv = self.invoke(ctx)
+         ^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/click/core.py", line 1830, in invoke
+    return _process_result(sub_ctx.command.invoke(sub_ctx))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/click/core.py", line 1226, in invoke
+    return ctx.invoke(self.callback, **ctx.params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/click/core.py", line 794, in invoke
+    return callback(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/autoscaler/_private/cli_logger.py", line 823, in wrapper
+    return f(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/scripts/scripts.py", line 997, in start
+    node = ray._private.node.Node(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/_private/node.py", line 362, in __init__
+    self.start_head_processes()
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/_private/node.py", line 1447, in start_head_processes
+    self._write_cluster_info_to_kv()
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/_private/node.py", line 1402, in _write_cluster_info_to_kv
+    assert curr_val == self._session_name.encode("utf-8"), (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Session name session_2025-05-22_00-08-24_963834_27078 does not match persisted value b'session_2025-05-22_00-08-38_677073_39468'. Perhaps there was an error connecting to Redis.
+srun: error: lanta-g-016: task 1: Exited with exit code 1
+srun: Terminating StepId=2305986.0
+slurmstepd: error: *** STEP 2305986.0 ON lanta-g-010 CANCELLED AT 2025-05-22T00:08:41 ***
+2025-05-22 00:08:38,676	INFO usage_lib.py:467 -- Usage stats collection is enabled by default without user confirmation because this terminal is detected to be non-interactive. To disable this, add `--disable-usage-stats` to the command that starts the cluster, or run the following command: `ray disable-usage-stats` before starting the cluster. See https://docs.ray.io/en/master/cluster/usage-stats.html for more details.
+2025-05-22 00:08:38,676	INFO scripts.py:971 -- [37mLocal node IP[39m: [1mlanta-g-010[22m
+srun: error: lanta-g-010: task 0: Exited with exit code 1
+srun: Step created for StepId=2305986.1
+Traceback (most recent call last):
+  File "/lustrefs/disk/home/achrtree/Dev/ProjcetRayTune/2Node_RayTune/ray_tune_pytorch.py", line 253, in <module>
+    main(config, gpus_per_trial=1 if torch.cuda.is_available() else 0)
+  File "/lustrefs/disk/home/achrtree/Dev/ProjcetRayTune/2Node_RayTune/ray_tune_pytorch.py", line 221, in main
+    ray.init(address="auto")
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/_private/client_mode_hook.py", line 103, in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/_private/worker.py", line 1691, in init
+    bootstrap_address = services.canonicalize_bootstrap_address(address, _temp_dir)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/_private/services.py", line 547, in canonicalize_bootstrap_address
+    addr = get_ray_address_from_environment(addr, temp_dir)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/_private/services.py", line 428, in get_ray_address_from_environment
+    raise ConnectionError(
+ConnectionError: Could not find any running Ray instance. Please specify the one to connect to by setting `--address` flag or `RAY_ADDRESS` environment variable.
+srun: error: lanta-g-016: task 1: Exited with exit code 1
+srun: Terminating StepId=2305986.1
+slurmstepd: error: *** STEP 2305986.1 ON lanta-g-010 CANCELLED AT 2025-05-22T00:08:49 ***
+srun: error: lanta-g-010: task 0: Terminated
+srun: Force Terminated StepId=2305986.1

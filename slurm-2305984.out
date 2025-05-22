@@ -1,0 +1,61 @@
+Python: /home/achrtree/.conda/envs/dlrm/bin/python
+Ray version: 2.46.0
+2025-05-22 00:06:58,796	INFO scripts.py:1392 -- Did not find any active Ray processes.
+2025-05-22 00:06:58,937	INFO scripts.py:1392 -- Did not find any active Ray processes.
+IP Head: lanta-g-008:6379
+Starting HEAD at lanta-g-008
+2025-05-22 00:07:00,687	INFO usage_lib.py:467 -- Usage stats collection is enabled by default without user confirmation because this terminal is detected to be non-interactive. To disable this, add `--disable-usage-stats` to the command that starts the cluster, or run the following command: `ray disable-usage-stats` before starting the cluster. See https://docs.ray.io/en/master/cluster/usage-stats.html for more details.
+2025-05-22 00:07:00,687	INFO scripts.py:971 -- [37mLocal node IP[39m: [1mlanta-g-008[22m
+Traceback (most recent call last):
+  File "/home/achrtree/.conda/envs/dlrm/bin/ray", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/scripts/scripts.py", line 2800, in main
+    return cli()
+           ^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/click/core.py", line 1442, in __call__
+    return self.main(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/click/core.py", line 1363, in main
+    rv = self.invoke(ctx)
+         ^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/click/core.py", line 1830, in invoke
+    return _process_result(sub_ctx.command.invoke(sub_ctx))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/click/core.py", line 1226, in invoke
+    return ctx.invoke(self.callback, **ctx.params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/click/core.py", line 794, in invoke
+    return callback(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/autoscaler/_private/cli_logger.py", line 823, in wrapper
+    return f(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/scripts/scripts.py", line 997, in start
+    node = ray._private.node.Node(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/_private/node.py", line 362, in __init__
+    self.start_head_processes()
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/_private/node.py", line 1447, in start_head_processes
+    self._write_cluster_info_to_kv()
+  File "/home/achrtree/.conda/envs/dlrm/lib/python3.12/site-packages/ray/_private/node.py", line 1402, in _write_cluster_info_to_kv
+    assert curr_val == self._session_name.encode("utf-8"), (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Session name session_2025-05-22_00-07-00_688379_10759 does not match persisted value b'session_2025-05-22_00-07-00_540614_49998'. Perhaps there was an error connecting to Redis.
+srun: error: lanta-g-008: task 0: Exited with exit code 1
+srun: Terminating StepId=2305984.1
+[2025-05-22 00:07:05,841 W 49998 49998] gcs_rpc_client.h:151: Failed to connect to GCS at address lanta-g-008:6379 within 5 seconds.
+2025-05-22 00:07:00,539	INFO usage_lib.py:467 -- Usage stats collection is enabled by default without user confirmation because this terminal is detected to be non-interactive. To disable this, add `--disable-usage-stats` to the command that starts the cluster, or run the following command: `ray disable-usage-stats` before starting the cluster. See https://docs.ray.io/en/master/cluster/usage-stats.html for more details.
+2025-05-22 00:07:00,540	INFO scripts.py:971 -- [37mLocal node IP[39m: [1mlanta-g-008[22m
+srun: error: lanta-g-015: task 1: Exited with exit code 1
+Starting WORKER 1 at lanta-g-015
+[2025-05-22 00:07:15,565 W 50236 50236] gcs_rpc_client.h:151: Failed to connect to GCS at address lanta-g-008:6379 within 5 seconds.
+[2025-05-22 00:07:15,692 W 10913 10913] gcs_rpc_client.h:151: Failed to connect to GCS at address lanta-g-008:6379 within 5 seconds.
+[2025-05-22 00:07:45,568 W 50236 50236] gcs_client.cc:182: Failed to get cluster ID from GCS server: TimedOut: Timed out while waiting for GCS to become available.
+[2025-05-22 00:07:45,695 W 10913 10913] gcs_client.cc:182: Failed to get cluster ID from GCS server: TimedOut: Timed out while waiting for GCS to become available.
+[2025-05-22 00:07:51,576 W 50236 50236] gcs_rpc_client.h:151: Failed to connect to GCS at address lanta-g-008:6379 within 5 seconds.
+[2025-05-22 00:07:51,700 W 10913 10913] gcs_rpc_client.h:151: Failed to connect to GCS at address lanta-g-008:6379 within 5 seconds.
+srun: error: Unable to create step for job 2305984: Job/step already completing or completed
+srun: Job step aborted: Waiting up to 32 seconds for job step to finish.
+slurmstepd: error: *** STEP 2305984.2 ON lanta-g-008 CANCELLED AT 2025-05-22T00:07:54 ***
+slurmstepd: error: *** JOB 2305984 ON lanta-g-008 CANCELLED AT 2025-05-22T00:07:54 ***
