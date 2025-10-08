@@ -4,7 +4,7 @@
 #SBATCH --ntasks-per-node=1		        # Specify number of tasks per node
 #SBATCH --gpus=5                        # Specify number of gpus per node
 #SBATCH -t 00:10:00                    # Specify maximum time limit (hour: minute: second)
-#SBATCH -A lt200238                     # Specify project name
+#SBATCH -A xxxxxx                     # Specify project name
 #SBATCH -J RayTune                      # Specify job name
 
 

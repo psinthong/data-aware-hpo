@@ -31,7 +31,7 @@ The `head.sh` script is the entry point for the Slurm job. Let's break down its 
 #SBATCH --ntasks-per-node=1             # 3. Run one task on each allocated node.
 #SBATCH --gpus=5                        # 4. Request 5 GPUs per node.
 #SBATCH -t 00:10:00                     # 5. Set a maximum wall-clock time limit of 10 minutes.
-#SBATCH -A lt200238                     # 6. Specify the project account for resource allocation.
+#SBATCH -A xxxxx                     # 6. Specify the project account for resource allocation.
 #SBATCH -J RayTune                      # 7. Set the name of the job to "RayTune".
 
 # Load necessary modules and activate the conda environment
