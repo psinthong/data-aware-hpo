@@ -174,7 +174,63 @@ Optional if you use generated SLURM scripts:
 - Update [temp/generate_scripts.py](temp/generate_scripts.py) MODELS dictionary,
   then regenerate scripts.
 
-## 8. Data size and concurrency in generated scripts
+## 8. How to use generate_traffic.py
+
+Use [generate_traffic.py](generate_traffic.py) to create synthetic traffic files by repeating the first 10,000 rows from [dataset/traffic/traffic.csv](dataset/traffic/traffic.csv) with continuous timestamps.
+
+### CLI arguments
+
+| Argument | Meaning | Required | Default |
+|---|---|---|---|
+| --input or -i | Source traffic file | No | dataset/traffic/traffic.csv |
+| --repeats or -r | Number of 10,000-row blocks to repeat | Yes | None |
+| --output or -o | Output synthetic CSV path | No | dataset/traffic/synthetic_traffic_copy.csv |
+| --freq or -f | Timestamp frequency | No | h (choices: min, h, d) |
+
+### Basic usage
+
+Generate a small local test file:
+
+~~~bash
+python generate_traffic.py \
+  --repeats 20 \
+  --output dataset/traffic/synthetic_traffic_local.csv \
+  --freq h
+~~~
+
+Generate a file for cluster naming convention (used by start.sh pattern):
+
+~~~bash
+python generate_traffic.py \
+  --input dataset/traffic/traffic.csv \
+  --repeats 200 \
+  --output /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic_1gb.csv \
+  --freq min
+~~~
+
+### Important behavior notes
+
+- The script always uses only the first 10,000 rows of input as the base block.
+- If --output is provided, it writes in streaming mode (append per repeat) to reduce memory usage.
+- If --output is omitted, it keeps all repeated blocks in memory and returns one combined DataFrame.
+- For very large outputs, prefer --freq min as suggested by the script help text.
+
+### How to map this to start.sh dataSize
+
+- [start.sh](start.sh#L87) expects files named synthetic_traffic_${dataSize}gb.csv on your cluster path.
+- dataSize in [start.sh](start.sh#L71) is only a selector in filename/path. You must create matching files yourself.
+- Practical workflow:
+  - Generate candidate file with --repeats.
+  - Check real file size.
+  - Adjust --repeats until size is close to target (1, 5, 10, 20 GB).
+
+Check file size quickly:
+
+~~~bash
+ls -lh /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic_1gb.csv
+~~~
+
+## 9. Data size and concurrency in generated scripts
 
 The generated script matrix is defined in [temp/generate_scripts.py](temp/generate_scripts.py):
 - DATA_SIZES = [1, 5, 10, 20]
@@ -185,7 +241,7 @@ This controls files under:
 - [run_model_gpu](run_model_gpu)
 - [run_model_gpu-limit](run_model_gpu-limit)
 
-## 9. Practical checklist before running
+## 10. Practical checklist before running
 
 - Confirm selected model has matching config directory:
   - configs/<model>_experiment/
