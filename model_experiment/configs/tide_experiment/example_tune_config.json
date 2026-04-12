@@ -1,0 +1,26 @@
+{
+    "lr": {
+        "type": "choice",
+        "values": [1e-4, 1e-3, 1e-2]
+    },
+    "batch_size": {
+        "type": "choice",
+        "values": [64, 128, 256]
+    },
+    "input_chunk_length": {
+        "type": "choice",
+        "values": [96, 192, 336]
+    },
+    "hidden_size": {
+        "type": "choice",
+        "values": [128, 256, 512]
+    },
+    "freq": {
+        "type": "choice",
+        "values": ["min", "h", "d"]
+    },
+    "num_samples": 4,
+    "cpus_per_trial": 8,
+    "gpus_per_trial": 0,
+    "max_concurrent_trials": 4
+}
