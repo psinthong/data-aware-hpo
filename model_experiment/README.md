@@ -24,9 +24,11 @@ sbatch start.sh
 - model:
   - tide
   - tide_gluonts
+  - itransformer_gluonts
   - dlinear
   - dlinear_gluonts
   - patchtst
+  - patchtst_gluonts
   - timesfm
   - chronos2
 - dataSize:
@@ -58,7 +60,7 @@ Use double hyphen for long options, for example --data (not -data).
 
 | Argument | Meaning | Required | Default behavior |
 |---|---|---|---|
-| --model | Model key to run. Must exist in the parser choices/model map. | Yes | No default. You must provide one of: tide, tide_gluonts, dlinear, dlinear_gluonts, patchtst, timesfm, chronos2 |
+| --model | Model key to run. Must exist in the parser choices/model map. | Yes | No default. You must provide one of: tide, tide_gluonts, itransformer_gluonts, dlinear, dlinear_gluonts, patchtst, patchtst_gluonts, timesfm, chronos2 |
 | --data | Path to input dataset file (CSV/NPZ depending on model implementation). Relative paths are resolved from repository root. | Yes | No default. Must point to an existing file. |
 | --model_config | Path to fixed model parameters JSON. | No | If omitted, uses configs/<model>_experiment/example_model_config.json |
 | --tune_config | Path to tune/search-space JSON. | No | If omitted, uses configs/<model>_experiment/example_tune_config.json |
@@ -86,9 +88,11 @@ The active model registry is in [run_experiment.py](run_experiment.py).
 |---|---|---|
 | tide | [models/tide_experiment/tide_experiment.py](models/tide_experiment/tide_experiment.py) | [configs/tide_experiment](configs/tide_experiment) |
 | tide_gluonts | [models/tide_gluonts_experiment/tide_gluonts_experiment.py](models/tide_gluonts_experiment/tide_gluonts_experiment.py) | [configs/tide_gluonts_experiment](configs/tide_gluonts_experiment) |
+| itransformer_gluonts | [models/itransformer_gluonts_experiment/itransformer_gluonts_experiment.py](models/itransformer_gluonts_experiment/itransformer_gluonts_experiment.py) | [configs/itransformer_gluonts_experiment](configs/itransformer_gluonts_experiment) |
 | dlinear | [models/dlinear_experiment/dlinear_experiment.py](models/dlinear_experiment/dlinear_experiment.py) | [configs/dlinear_experiment](configs/dlinear_experiment) |
 | dlinear_gluonts | [models/dlinear_gluonts_experiment/dlinear_gluonts_experiment.py](models/dlinear_gluonts_experiment/dlinear_gluonts_experiment.py) | [configs/dlinear_gluonts_experiment](configs/dlinear_gluonts_experiment) |
 | patchtst | [models/patchtst_experiment/patchtst_experiment.py](models/patchtst_experiment/patchtst_experiment.py) | [configs/patchtst_experiment](configs/patchtst_experiment) |
+| patchtst_gluonts | [models/patchtst_gluonts_experiment/patchtst_gluonts_experiment.py](models/patchtst_gluonts_experiment/patchtst_gluonts_experiment.py) | [configs/patchtst_gluonts_experiment](configs/patchtst_gluonts_experiment) |
 | timesfm | [models/timesfm_experiment/timesfm_experiment.py](models/timesfm_experiment/timesfm_experiment.py) | [configs/timesfm_experiment](configs/timesfm_experiment) |
 | chronos2 | [models/chronos2_experiment/chronos2_experiment.py](models/chronos2_experiment/chronos2_experiment.py) | [configs/chronos2_experiment](configs/chronos2_experiment) |
 
@@ -131,8 +135,7 @@ Supported tune types:
   },
   "num_samples": 8,
   "cpus_per_trial": 4,
-  "gpus_per_trial": 1,
-  "max_concurrent_trials": 2
+  "gpus_per_trial": 1
 }
 ~~~
 

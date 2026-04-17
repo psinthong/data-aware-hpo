@@ -93,13 +93,3 @@ python run_experiment.py \
 ## Shut down Ray worker nodes after the Python script exits ##
 kill $ray_cluster_pid
 
-
-
-python run_experiment.py \
-    --model dlinear_gluonts \
-    --data dataset/ETT-small/ETTh1.csv \
-    --model_config configs/dlinear_gluonts_experiment/example_model_config.json \
-    --tune_config configs/dlinear_gluonts_experiment/example_tune_config.json \
-    --max_concurrent 2 \
-    --log_sys_usage \
-    --output_file temp/results-test/dlinear_gluonts_local_cpu.csv
