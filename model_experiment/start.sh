@@ -60,8 +60,8 @@ sleep 20
 # model = chronos2
 # model="dlinear"
 # model="patchtst"
-# model="timesfm"
 # model="tide"
+# model="timesfm"
 # model="tide_gluonts"
 # model="itransformer_gluonts"
 # model="dlinear_gluonts"
