@@ -2,7 +2,7 @@
     "freq": "min",
     "prediction_length": 96,
     "context_length": 192,
-    "max_epochs": 5,
+    "max_epochs": 4,
     "num_batches_per_epoch": 50,
     "date_column": "date",
     "shuffle_buffer_length": 1024,

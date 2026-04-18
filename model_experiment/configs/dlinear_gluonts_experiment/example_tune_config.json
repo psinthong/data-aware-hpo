@@ -32,7 +32,7 @@
             "d"
         ]
     },
-    "num_samples": 2,
+    "num_samples": 1,
     "cpus_per_trial": 8,
-    "gpus_per_trial": 0
+    "gpus_per_trial": 1
 }

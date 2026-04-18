@@ -42,7 +42,17 @@ def main():
         "--model", 
         type=str, 
         required=True,
-        choices=["tide", "tide_gluonts", "dlinear", "dlinear_gluonts", "patchtst", "timesfm", "chronos2"],
+        choices=[
+            "tide",
+            "tide_gluonts",
+            "itransformer_gluonts",
+            "dlinear",
+            "dlinear_gluonts",
+            "patchtst",
+            "patchtst_gluonts",
+            "timesfm",
+            "chronos2",
+        ],
         help="Model experiment to run"
     )
     parser.add_argument(
@@ -103,6 +113,11 @@ def main():
             "TiDEGluontsExperiment",
             "configs/tide_gluonts_experiment"
         ),
+        "itransformer_gluonts": (
+            "models/itransformer_gluonts_experiment/itransformer_gluonts_experiment.py",
+            "ITransformerGluontsExperiment",
+            "configs/itransformer_gluonts_experiment"
+        ),
         "dlinear": (
             "models/dlinear_experiment/dlinear_experiment.py",
             "DLinearExperiment",
@@ -117,6 +132,11 @@ def main():
             "models/patchtst_experiment/patchtst_experiment.py",
             "PatchTSTExperiment",
             "configs/patchtst_experiment"
+        ),
+        "patchtst_gluonts": (
+            "models/patchtst_gluonts_experiment/patchtst_gluonts_experiment.py",
+            "PatchTSTGluontsExperiment",
+            "configs/patchtst_gluonts_experiment"
         ),
         "timesfm": (
             "models/timesfm_experiment/timesfm_experiment.py",

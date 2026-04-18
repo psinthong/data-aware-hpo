@@ -50,8 +50,8 @@ ray start --head --dashboard-host=$head_node --node-ip-address=$HEAD_NODE --port
 sleep 20
 
 # Launch worker nodes on all the other nodes allocated by the job ##
-srun launchWorkers.sh &
-ray_cluster_pid=$!
+# srun launchWorkers.sh &
+# ray_cluster_pid=$!
 
 
 
@@ -60,8 +60,12 @@ ray_cluster_pid=$!
 # model = chronos2
 # model="dlinear"
 # model="patchtst"
-# model="tide"
 # model="timesfm"
+# model="tide"
+# model="tide_gluonts"
+# model="itransformer_gluonts"
+# model="dlinear_gluonts"
+# model="patchtst_gluonts"
 model="chronos2"
 
 # dataSize=1

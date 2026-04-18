@@ -19,8 +19,7 @@
         "type": "choice",
         "values": ["min", "h", "d"]
     },
-    "num_samples": 4,
+    "num_samples": 1,
     "cpus_per_trial": 8,
-    "gpus_per_trial": 0,
-    "max_concurrent_trials": 4
+    "gpus_per_trial": 1
 }
