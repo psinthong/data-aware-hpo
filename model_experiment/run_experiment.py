@@ -97,6 +97,12 @@ def main():
         default=None,
         help="Maximum number of concurrent trials (overrides config file)"
     )
+    parser.add_argument(
+        "--num_trials",
+        type=int,
+        default=None,
+        help="Total number of trials to run (overrides num_samples in tune config)"
+    )
     
     args = parser.parse_args()
     
@@ -165,7 +171,7 @@ def main():
     # Resolve data path
     data_path = Path(args.data)
     if not data_path.is_absolute():
-        data_path = base_dir / data_path
+        data_path = Path.cwd() / data_path
     
     if not data_path.exists():
         print(f"Error: Data file not found at {data_path}")
@@ -191,7 +197,7 @@ def main():
     else:
         model_config_path = Path(model_config_path)
         if not model_config_path.is_absolute():
-            model_config_path = base_dir / model_config_path
+            model_config_path = Path.cwd() / model_config_path
     
     tune_config_path = args.tune_config
     if tune_config_path is None:
@@ -199,7 +205,7 @@ def main():
     else:
         tune_config_path = Path(tune_config_path)
         if not tune_config_path.is_absolute():
-            tune_config_path = base_dir / tune_config_path
+            tune_config_path = Path.cwd() / tune_config_path
     
     # Load configs
     print(f"\n{'='*50}")
@@ -232,11 +238,12 @@ def main():
             start_time = time.time()
         
         results = experiment.run_experiment(
-            str(data_path), 
+            str(data_path),
             output_file=args.output_file,
             time_tracking=args.time,
             log_sys_usage=args.log_sys_usage,
-            max_concurrent=args.max_concurrent
+            max_concurrent=args.max_concurrent,
+            num_trials=args.num_trials,
         )
         
         # Only calculate total time if --time flag is set

@@ -4,6 +4,7 @@ import os
 from typing import Any, Dict
 
 import pandas as pd
+import ray
 from ray import tune
 from ray.tune.schedulers import FIFOScheduler
 
@@ -97,14 +98,19 @@ class BaseRayTuneExperiment(ABC):
         self._log_config_summary("Search space", search_space)
         return search_space
 
-    def get_tune_settings(self, max_concurrent: int = None) -> Dict[str, int]:
+    def get_tune_settings(self, max_concurrent: int = None, num_trials: int = None) -> Dict[str, int]:
+        num_samples = (
+            num_trials
+            if num_trials is not None
+            else self.tune_config.get("num_samples", 1)
+        )
         max_concurrent_trials = (
             max_concurrent
             if max_concurrent is not None
             else self.tune_config.get("max_concurrent_trials", 1)
         )
         return {
-            "num_samples": self.tune_config.get("num_samples", 1),
+            "num_samples": num_samples,
             "cpus_per_trial": self.tune_config.get("cpus_per_trial", 1),
             "gpus_per_trial": self.tune_config.get("gpus_per_trial", 0),
             "max_concurrent_trials": max_concurrent_trials,
@@ -137,6 +143,18 @@ class BaseRayTuneExperiment(ABC):
             ),
             param_space=param_space,
         )
+
+    def init_ray(self) -> None:
+        ray.shutdown()
+        head_node = os.environ.get("HEAD_NODE")
+        ray_port = os.environ.get("RAY_PORT")
+        if head_node and ray_port:
+            ray.init(
+                address=f"{head_node}:{ray_port}",
+                _node_ip_address=head_node,
+            )
+        else:
+            ray.init()
 
     def aggregate_system_metrics(self, result_grid: Any, log_sys_usage: bool) -> Dict[str, Any]:
         if not log_sys_usage:

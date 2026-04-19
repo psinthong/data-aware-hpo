@@ -148,18 +148,15 @@ class DLinearGluontsExperiment(BaseRayTuneExperiment):
         time_tracking: bool = False,
         log_sys_usage: bool = False,
         max_concurrent: int = None,
+        num_trials: int = None,
         **kwargs,
     ) -> Dict[str, Any]:
         search_space = self.build_search_space()
         train_fn = self.create_train_function(data_path, **kwargs)
 
-        tune_settings = self.get_tune_settings(max_concurrent=max_concurrent)
+        tune_settings = self.get_tune_settings(max_concurrent=max_concurrent, num_trials=num_trials)
 
-        ray.shutdown()
-        ray.init(
-            address=f"{os.environ['HEAD_NODE']}:{os.environ['RAY_PORT']}",
-            _node_ip_address=os.environ["HEAD_NODE"],
-        )
+        self.init_ray()
 
         resources = self.build_resources(
             tune_settings["cpus_per_trial"],

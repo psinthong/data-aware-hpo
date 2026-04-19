@@ -37,6 +37,7 @@ class TiDEExperiment(BaseRayTuneExperiment):
             print(f"[{self.name}] Found {dup_count} duplicate timestamps, removing...")
             df = df[~df.index.duplicated(keep="first")]
         df = df.sort_index()
+        df = df.resample(freq).mean()
 
         if robust_scale:
             med = df.median(axis=0)
@@ -89,48 +90,52 @@ class TiDEExperiment(BaseRayTuneExperiment):
             try:
                 collected_metrics = {}
 
-                data = self.load_data(data_path, **kwargs)
-                target_scaled = data["target"]
-                cov_scaled = data["covariates"]
-
-                # Use 100% data for training (no val split)
-                train_target = target_scaled
-                train_cov = cov_scaled
-
-                # Model params
-                input_chunk_length = config.get("input_chunk_length", model_config.get("input_chunk_length", 96))
-                output_chunk_length = config.get("output_chunk_length", model_config.get("output_chunk_length", 96))
-
-                pl_trainer_kwargs = {
-                    "accelerator": "auto",
-                    "enable_progress_bar": False,
-                    "enable_model_summary": False,
-                    "logger": False,
-                }
-
-                model = DartsTiDE(
-                    input_chunk_length=input_chunk_length,
-                    output_chunk_length=output_chunk_length,
-                    num_encoder_layers=config.get("num_encoder_layers", model_config.get("num_encoder_layers", 2)),
-                    num_decoder_layers=config.get("num_decoder_layers", model_config.get("num_decoder_layers", 2)),
-                    decoder_output_dim=config.get("decoder_output_dim", model_config.get("decoder_output_dim", 32)),
-                    hidden_size=config.get("hidden_size", model_config.get("hidden_size", 256)),
-                    temporal_decoder_hidden=config.get("temporal_decoder_hidden", model_config.get("temporal_decoder_hidden", 32)),
-                    use_layer_norm=config.get("use_layer_norm", model_config.get("use_layer_norm", False)),
-                    dropout=config.get("dropout", model_config.get("dropout", 0.1)),
-                    n_epochs=config.get("n_epochs", model_config.get("n_epochs", 4)),
-                    batch_size=config.get("batch_size", model_config.get("batch_size", 128)),
-                    optimizer_kwargs={"lr": config.get("lr", model_config.get("lr", 1e-3))},
-                    random_state=config.get("random_state", model_config.get("random_state", 42)),
-                    pl_trainer_kwargs=pl_trainer_kwargs,
-                    force_reset=True,
-                    save_checkpoints=False,
-                )
-
                 try:
-                    fit_kwargs = {
-                        "series": train_target,
+                    data = self.load_data(data_path, freq=config.get("freq", model_config.get("freq", "h")), **kwargs)
+                    target_scaled = data["target"]
+                    cov_scaled = data["covariates"]
+
+                    train_target = target_scaled
+                    train_cov = cov_scaled
+
+                    input_chunk_length = config.get("input_chunk_length", model_config.get("input_chunk_length", 96))
+                    output_chunk_length = config.get("output_chunk_length", model_config.get("output_chunk_length", 96))
+
+                    # Clip input_chunk_length if series is too short for the chosen freq
+                    series_len = len(train_target)
+                    max_input = series_len - output_chunk_length
+                    if max_input < input_chunk_length:
+                        input_chunk_length = max(1, max_input)
+                        print(f"[{self.name}] Warning: clipped input_chunk_length to {input_chunk_length} (series_len={series_len})")
+                    collected_metrics["actual_input_chunk_length"] = input_chunk_length
+
+                    pl_trainer_kwargs = {
+                        "accelerator": "auto",
+                        "enable_progress_bar": False,
+                        "enable_model_summary": False,
+                        "logger": False,
                     }
+
+                    model = DartsTiDE(
+                        input_chunk_length=input_chunk_length,
+                        output_chunk_length=output_chunk_length,
+                        num_encoder_layers=config.get("num_encoder_layers", model_config.get("num_encoder_layers", 2)),
+                        num_decoder_layers=config.get("num_decoder_layers", model_config.get("num_decoder_layers", 2)),
+                        decoder_output_dim=config.get("decoder_output_dim", model_config.get("decoder_output_dim", 32)),
+                        hidden_size=config.get("hidden_size", model_config.get("hidden_size", 256)),
+                        temporal_decoder_hidden=config.get("temporal_decoder_hidden", model_config.get("temporal_decoder_hidden", 32)),
+                        use_layer_norm=config.get("use_layer_norm", model_config.get("use_layer_norm", False)),
+                        dropout=config.get("dropout", model_config.get("dropout", 0.1)),
+                        n_epochs=config.get("n_epochs", model_config.get("n_epochs", 4)),
+                        batch_size=config.get("batch_size", model_config.get("batch_size", 128)),
+                        optimizer_kwargs={"lr": config.get("lr", model_config.get("lr", 1e-3))},
+                        random_state=config.get("random_state", model_config.get("random_state", 42)),
+                        pl_trainer_kwargs=pl_trainer_kwargs,
+                        force_reset=True,
+                        save_checkpoints=False,
+                    )
+
+                    fit_kwargs = {"series": train_target}
                     if train_cov is not None:
                         fit_kwargs["past_covariates"] = train_cov
 
@@ -153,17 +158,13 @@ class TiDEExperiment(BaseRayTuneExperiment):
 
         return train_fn
 
-    def run_experiment(self, data_path: str, output_file: str = None, time_tracking: bool = False, log_sys_usage: bool = False, max_concurrent: int = None, **kwargs) -> Dict[str, Any]:
+    def run_experiment(self, data_path: str, output_file: str = None, time_tracking: bool = False, log_sys_usage: bool = False, max_concurrent: int = None, num_trials: int = None, **kwargs) -> Dict[str, Any]:
         search_space = self.build_search_space()
         train_fn = self.create_train_function(data_path, **kwargs)
 
-        tune_settings = self.get_tune_settings(max_concurrent=max_concurrent)
+        tune_settings = self.get_tune_settings(max_concurrent=max_concurrent, num_trials=num_trials)
 
-        ray.shutdown()
-        ray.init(
-            address=f"{os.environ['HEAD_NODE']}:{os.environ['RAY_PORT']}",
-            _node_ip_address=os.environ['HEAD_NODE']
-        )
+        self.init_ray()
 
         resources = self.build_resources(
             tune_settings["cpus_per_trial"],
