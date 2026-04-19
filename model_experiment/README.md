@@ -223,7 +223,7 @@ Generate a file for cluster naming convention (used by start.sh pattern):
 python generate_traffic.py \
   --input dataset/traffic/traffic.csv \
   --repeats 200 \
-  --output /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic_1gb.csv \
+  --output /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic.csv \
   --freq min
 ~~~
 
@@ -247,6 +247,72 @@ python generate_traffic.py \
 Check file size quickly:
 
 ~~~bash
-ls -lh /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic_1gb.csv
+ls -lh /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic.csv
 ~~~
+
+## 9. How to use generate_dataset.py (No Input File)
+
+Use [generate_dataset.py](generate_dataset.py) when you want to generate a synthetic traffic-style dataset from scratch without requiring [dataset/traffic/traffic.csv](dataset/traffic/traffic.csv).
+
+This script is useful when:
+- You do not have the original traffic dataset file.
+- You want direct control of total rows and number of series columns.
+- You want an output schema compatible with existing model configs using `date_column = "date"`.
+
+### Output schema
+
+The generated CSV columns follow a traffic-like pattern:
+- First column: `date`
+- Data columns: `0, 1, 2, ..., OT`
+
+Notes:
+- `--series` means total number of data columns after `date`.
+- The final data column is always `OT`.
+- Example: `--series 862` gives columns `date, 0, 1, ..., 860, OT`.
+
+### CLI arguments
+
+| Argument | Meaning | Required | Default |
+|---|---|---|---|
+| --rows | Total number of rows to generate | Yes | None |
+| --series or --num-series | Number of data columns after `date` (includes final `OT`) | No | 862 |
+| --output or -o | Output CSV path | No | dataset/traffic/synthetic_traffic_generated.csv |
+| --freq or -f | Timestamp frequency | No | h (choices: min, h, d) |
+| --seed | Random seed | No | 42 |
+| --noise-scale | Noise level for generated values | No | 5.0 |
+| --chunk-rows | Rows per chunk for streaming write | No | 10000 |
+
+### Basic usage
+
+If your current directory is [model_experiment](.), run:
+
+~~~bash
+python generate_dataset.py \
+  --rows 1000 \
+  --series 862 \
+  --freq min \
+  --output dataset/traffic/synthetic_traffic.csv
+~~~
+
+Generate a larger file for cluster path naming:
+
+~~~bash
+python generate_dataset.py \
+  --rows 1000000 \
+  --series 862 \
+  --freq min \
+  --output /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic.csv
+~~~
+
+### Path tip (avoid nested folders)
+
+If your current working directory is [model_experiment](.), do not prefix output with `model_experiment/` again.
+
+Use:
+- `dataset/traffic/synthetic_traffic.csv`
+
+Instead of:
+- `model_experiment/dataset/traffic/synthetic_traffic.csv`
+
+The second form creates a nested path like [model_experiment/model_experiment/dataset/traffic](model_experiment/dataset/traffic).
 
