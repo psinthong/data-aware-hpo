@@ -1,0 +1,10 @@
+{
+    "model_id": "amazon/chronos-2",
+    "prediction_length": 96,
+    "num_epochs": 4,
+    "batch_size": 32,
+    "lr": 1e-5,
+    "finetune_mode": "lora",
+    "logging_steps": 100,
+    "date_column": "date"
+}
