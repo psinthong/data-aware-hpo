@@ -255,9 +255,9 @@ ls -lh /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic.csv
 Use [generate_dataset.py](generate_dataset.py) when you want to generate a synthetic traffic-style dataset from scratch without requiring [dataset/traffic/traffic.csv](dataset/traffic/traffic.csv).
 
 This script is useful when:
-- You do not have the original traffic dataset file.
-- You want direct control of total rows and number of series columns.
-- You want an output schema compatible with existing model configs using `date_column = "date"`.
+- You want to generate by target file size (GB).
+- You want to fix columns and infer rows, or fix rows and infer columns.
+- You still want a traffic-like schema compatible with existing model configs using `date_column = "date"`.
 
 ### Output schema
 
@@ -266,21 +266,29 @@ The generated CSV columns follow a traffic-like pattern:
 - Data columns: `0, 1, 2, ..., OT`
 
 Notes:
-- `--series` means total number of data columns after `date`.
+- `--columns` (alias: `--series`, `--num-series`) means total number of data columns after `date`.
 - The final data column is always `OT`.
-- Example: `--series 862` gives columns `date, 0, 1, ..., 860, OT`.
+- Example: `--columns 50` gives columns `date, 0, 1, ..., 48, OT`.
 
 ### CLI arguments
 
 | Argument | Meaning | Required | Default |
 |---|---|---|---|
-| --rows | Total number of rows to generate | Yes | None |
-| --series or --num-series | Number of data columns after `date` (includes final `OT`) | No | 862 |
-| --output or -o | Output CSV path | No | dataset/traffic/synthetic_traffic_generated.csv |
-| --freq or -f | Timestamp frequency | No | h (choices: min, h, d) |
+| --gbyte or --size_gb | Target file size in GB | Yes | None |
+| --rows | Optional fixed rows (columns inferred from size) | No | None |
+| --columns or --series or --num-series | Optional fixed data columns (rows inferred from size) | No | None |
+| --output_dir or --output or -o | Required output CSV path or output directory | Yes | None |
+| --freq or -f | Timestamp frequency | No | min (choices: min, h, d) |
 | --seed | Random seed | No | 42 |
-| --noise-scale | Noise level for generated values | No | 5.0 |
+| --noise-scale | Noise level for generated values | No | 0.03 |
 | --chunk-rows | Rows per chunk for streaming write | No | 10000 |
+
+### Generation rules
+
+- If you set only `--gbyte`: script uses a fixed default of 50 columns and infers rows.
+- If you set `--gbyte` + `--columns`: script infers rows.
+- If you set `--gbyte` + `--rows`: script infers columns.
+- If you set all three (`--gbyte`, `--rows`, `--columns`): script raises an error.
 
 ### Basic usage
 
@@ -288,20 +296,35 @@ If your current directory is [model_experiment](.), run:
 
 ~~~bash
 python generate_dataset.py \
-  --rows 1000 \
-  --series 862 \
-  --freq min \
-  --output dataset/traffic/synthetic_traffic.csv
+  --gbyte 0.1 \
+  --freq h \
+  --output_dir dataset/traffic/synthetic_traffic_size.csv
 ~~~
 
-Generate a larger file for cluster path naming:
+Fix columns and infer rows to match size:
 
 ~~~bash
 python generate_dataset.py \
-  --rows 1000000 \
-  --series 862 \
+  --gbyte 1 \
+  --columns 50 \
   --freq min \
-  --output /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic.csv
+  --output_dir /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic_1gb.csv
+~~~
+
+Fix rows and infer columns to match size:
+
+~~~bash
+python generate_dataset.py \
+  --gbyte 1 \
+  --rows 300000 \
+  --freq min \
+  --output_dir dataset/traffic/synthetic_traffic_from_rows.csv
+~~~
+
+Invalid usage example (will error):
+
+~~~bash
+python generate_dataset.py --gbyte 1 --rows 300000 --columns 50
 ~~~
 
 ### Path tip (avoid nested folders)
@@ -314,5 +337,60 @@ Use:
 Instead of:
 - `model_experiment/dataset/traffic/synthetic_traffic.csv`
 
-The second form creates a nested path like [model_experiment/model_experiment/dataset/traffic](model_experiment/dataset/traffic).
+## 10. Public Dataset Links and Test with run_experiment_test.sh
 
+Use [run_experiment_test.sh](run_experiment_test.sh) as the test entry script for quick checks on public datasets.
+
+### Public dataset links (LSF)
+
+- Source folder: [Hugging Face LSF](https://huggingface.co/datasets/dunzane/time-series-dataset/tree/main/LSF)
+- traffic.csv: [download](https://huggingface.co/datasets/dunzane/time-series-dataset/resolve/main/LSF/traffic/traffic.csv?download=true)
+- electricity.csv: [download](https://huggingface.co/datasets/dunzane/time-series-dataset/resolve/main/LSF/electricity/electricity.csv?download=true)
+- weather.csv: [download](https://huggingface.co/datasets/dunzane/time-series-dataset/resolve/main/LSF/weather/weather.csv?download=true)
+
+### Suggested local paths
+
+Store downloaded files here:
+
+- `dataset/traffic/traffic.csv`
+- `dataset/electricity/electricity.csv`
+- `dataset/weather/weather.csv`
+
+### How to use run_experiment_test.sh
+
+Open [run_experiment_test.sh](run_experiment_test.sh) and set these variables:
+
+- `model` (example: `patchtst`, `dlinear`, `tide`, `patchtst_gluonts`)
+- `dataPath` (example: `dataset/traffic/traffic.csv`)
+- `max_concurrent` (example: `1`)
+
+Then run:
+
+~~~bash
+bash run_experiment_test.sh
+~~~
+
+### Example settings in run_experiment_test.sh
+
+~~~bash
+model="patchtst"
+dataPath="dataset/traffic/traffic.csv"
+max_concurrent=1
+~~~
+
+### What this script runs
+
+The script calls [run_experiment.py](run_experiment.py) with:
+
+- selected `--model`
+- selected `--data`
+- `configs/<model>_experiment/example_model_config.json`
+- `configs/<model>_experiment/example_tune_config.json`
+- `--num_trials 1`
+- optional flags already present in the script (`--log_sys_usage`, `--time`)
+
+### Test one by one for the 3 datasets
+
+1. Set `dataPath="dataset/traffic/traffic.csv"`, run `bash run_experiment_test.sh`
+2. Set `dataPath="dataset/electricity/electricity.csv"`, run again
+3. Set `dataPath="dataset/weather/weather.csv"`, run again

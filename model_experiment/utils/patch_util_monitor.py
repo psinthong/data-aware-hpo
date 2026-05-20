@@ -10,6 +10,10 @@ _PATCH_REFCOUNT = 0
 _ORIGINAL_GET_DATA = None
 
 
+def _is_gpu_metric(key: str) -> bool:
+    return key.startswith("gpu_util_percent") or key.startswith("vram_util_percent")
+
+
 def _get_data_with_peak(self):
     if self.stopped:
         return {}
@@ -25,11 +29,16 @@ def _get_data_with_peak(self):
             continue
 
         values = np.asarray(v, dtype=float)
-        non_zero_values = values[values != 0.0]
-        values_for_stats = non_zero_values if non_zero_values.size > 0 else values
 
-        result[k] = float(np.mean(values_for_stats))
-        result[f"peak_{k}"] = float(np.max(values_for_stats))
+        result[k] = float(np.mean(values))
+        result[f"peak_{k}"] = float(np.max(values))
+
+        if _is_gpu_metric(k):
+            non_zero_values = values[values != 0.0]
+            if non_zero_values.size > 0:
+                result[f"active_avg_{k}"] = float(np.mean(non_zero_values))
+            else:
+                result[f"active_avg_{k}"] = 0.0
     return {"perf": result}
 
 

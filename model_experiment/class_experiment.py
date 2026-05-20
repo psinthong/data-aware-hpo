@@ -162,17 +162,27 @@ class BaseRayTuneExperiment(ABC):
 
         avg_metrics = []
         peak_metrics = []
+        active_avg_metrics = []
 
         for result in result_grid:
             metrics_df = result.metrics_dataframe
             if metrics_df is None:
                 avg_metrics.append({})
                 peak_metrics.append({})
+                active_avg_metrics.append({})
                 continue
 
             sys_cols = [c for c in metrics_df.columns if c.startswith("perf/")]
-            avg_cols = [c for c in sys_cols if not c.startswith("perf/peak_")]
+            avg_cols = [
+                c
+                for c in sys_cols
+                if not c.startswith("perf/peak_")
+                and not c.startswith("perf/active_avg_")
+            ]
             peak_cols = [c for c in sys_cols if c.startswith("perf/peak_")]
+            active_avg_cols = [
+                c for c in sys_cols if c.startswith("perf/active_avg_")
+            ]
 
             if avg_cols:
                 avg_metrics.append(
@@ -183,10 +193,23 @@ class BaseRayTuneExperiment(ABC):
 
             if peak_cols:
                 peak_metrics.append(
-                    {f"peak_{k}": v for k, v in metrics_df[peak_cols].max().to_dict().items()}
+                    {
+                        f"peak_perf/{k.removeprefix('perf/peak_')}": v
+                        for k, v in metrics_df[peak_cols].max().to_dict().items()
+                    }
                 )
             else:
                 peak_metrics.append({})
+
+            if active_avg_cols:
+                active_avg_metrics.append(
+                    {
+                        f"active_avg_perf/{k.removeprefix('perf/active_avg_')}": v
+                        for k, v in metrics_df[active_avg_cols].mean().to_dict().items()
+                    }
+                )
+            else:
+                active_avg_metrics.append({})
 
         global_avg_metrics: Dict[str, Any] = {}
         if avg_metrics:
@@ -196,6 +219,10 @@ class BaseRayTuneExperiment(ABC):
         if peak_metrics:
             peak_df = pd.DataFrame(peak_metrics)
             global_avg_metrics.update(peak_df.max().to_dict())
+
+        if active_avg_metrics:
+            active_avg_df = pd.DataFrame(active_avg_metrics)
+            global_avg_metrics.update(active_avg_df.mean().to_dict())
 
         return global_avg_metrics
 
