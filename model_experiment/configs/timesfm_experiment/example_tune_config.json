@@ -1,0 +1,18 @@
+{
+    "lr": {
+        "type": "choice",
+        "values": [1e-5, 1e-4, 1e-3]
+    },
+    "lora_r": {
+        "type": "choice",
+        "values": [4, 8, 16]
+    },
+    "batch_size": {
+        "type": "choice",
+        "values": [32, 64, 128]
+    },
+    "num_samples": 4,
+    "cpus_per_trial": 4,
+    "gpus_per_trial": 1,
+    "max_concurrent_trials": 1
+}

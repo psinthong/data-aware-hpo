@@ -569,7 +569,7 @@ class RegularGluonTSDataset:
 # ===========================================================================
 # 5. CSV loaders — regular and SHM share the same CSV preprocessing
 # ===========================================================================
-def _load_csv_raw_target(data_path: str, **kwargs) -> Tuple[np.ndarray, str, str]:
+def load_csv_raw_target(data_path: str, **kwargs) -> Tuple[np.ndarray, str, str]:
     date_column = kwargs.get("date_column", "date")
     freq = kwargs.get("freq", "1h")
     start = kwargs.get("start", None)
@@ -602,7 +602,7 @@ def _load_csv_raw_target(data_path: str, **kwargs) -> Tuple[np.ndarray, str, str
 def load_csv_to_regular(data_path: str, **kwargs) -> RegularGluonTSDataset:
     normalize = kwargs.get("normalize", True)
     fill_nan = kwargs.get("fill_nan", True)
-    raw_target, freq, start = _load_csv_raw_target(data_path, **kwargs)
+    raw_target, freq, start = load_csv_raw_target(data_path, **kwargs)
     arrays = preprocess_arrays(
         raw_target=raw_target,
         freq=freq,
@@ -616,7 +616,7 @@ def load_csv_to_regular(data_path: str, **kwargs) -> RegularGluonTSDataset:
 def load_csv_to_shm(data_path: str, **kwargs) -> ShmRefs:
     normalize = kwargs.get("normalize", True)
     fill_nan = kwargs.get("fill_nan", True)
-    raw_target, freq, start = _load_csv_raw_target(data_path, **kwargs)
+    raw_target, freq, start = load_csv_raw_target(data_path, **kwargs)
     return preprocess_to_shm(
         raw_target=raw_target,
         freq=freq,
