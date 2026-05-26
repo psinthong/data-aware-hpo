@@ -2,9 +2,16 @@
     "model_id": "amazon/chronos-2",
     "prediction_length": 96,
     "num_epochs": 4,
+    "num_samples": 5000,
     "batch_size": 32,
     "lr": 1e-5,
     "finetune_mode": "lora",
     "logging_steps": 100,
-    "date_column": "date"
+    "date_column": "date",
+    "target_column": null,
+    "covariate_cols": null,
+    "freq": null,
+    "normalize": false,
+    "fill_nan": true,
+    "apply_resample": false
 }
