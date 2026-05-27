@@ -8,11 +8,13 @@
 #SBATCH -J RayTune                      # Specify job name
 
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 module load Mamba/23.11.0-0
-conda activate dlrm
+conda activate ray_stable
 
 export HEAD_NODE=$(hostname) # store head node's address
-export RAY_PORT=34567 # choose a port to start Ray on the head node 
+export RAY_PORT=34567 # choose a port to start Ray on the head node
 
 nodes=$(scontrol show hostnames "$SLURM_JOB_NODELIST")
 nodes_array=($nodes)
@@ -25,22 +27,22 @@ echo -e "
     Jupyter server is running on: $(hostname)
     Job starts at: $(date)
 
-    Copy/Paste the following command into your local terminal 
+    Copy/Paste the following command into your local terminal
     --------------------------------------------------------------------
     ssh -L 8265:$head_node:8265 $USER@lanta.nstda.or.th
     --------------------------------------------------------------------
     "
 
 
-# Launch single-node ray cluster as a background process: only node is the head node! 
+# Launch single-node ray cluster as a background process: only node is the head node!
 ray start --head --dashboard-host=$head_node --node-ip-address=$HEAD_NODE --port=$RAY_PORT --num-cpus=2 --block &
 sleep 20
 
 # Launch worker nodes on all the other nodes allocated by the job ##
-srun launchWorkers.sh &
+srun "$SCRIPT_DIR/launchWorkers.sh" &
 ray_cluster_pid=$!
 
-python ray_tune_pytorch.py
+python "$SCRIPT_DIR/ray_tune_pytorch.py"
 
 ## Shut down Ray worker nodes after the Python script exits ##
 kill $ray_cluster_pid

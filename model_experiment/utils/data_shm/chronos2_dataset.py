@@ -4,7 +4,7 @@ SHM helpers for the Chronos-2 fine-tuning experiment.
 Chronos-2's ``pipeline.fit(inputs=...)`` consumes a list-of-dict shape rather
 than iterating a GluonTS dataset, so we do not need a ``ShmGluonTSDataset``
 subclass. Instead we reuse the standard ``preprocess_to_shm`` / ``ShmRefs``
-machinery from ``shm_gluonts_dataset.py`` (one ``ray.put`` per CSV) and provide
+machinery from ``gluonts_dataset.py`` (one ``ray.put`` per CSV) and provide
 a tiny adapter that ``ray.get``s the read-only mmap views once per trial and
 slices them into the per-series dict shape chronos expects.
 
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 import ray
 
-from shm_gluonts_dataset import ShmRefs, preprocess_to_shm
+from .gluonts_dataset import ShmRefs, preprocess_to_shm
 
 logger = logging.getLogger(__name__)
 

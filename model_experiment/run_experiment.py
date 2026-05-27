@@ -1,82 +1,9 @@
 import argparse
 import sys
-import os
 import time
-import pandas as pd
 from pathlib import Path
-import importlib.util
 
-
-def format_time_hms(seconds: float) -> str:
-    """Convert seconds to HH:MM:SS format."""
-    if seconds is None or pd.isna(seconds):
-        return ""
-    hours, remainder = divmod(int(seconds), 3600)
-    minutes, secs = divmod(remainder, 60)
-    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
-
-
-def add_formatted_time_columns(results_df: pd.DataFrame) -> pd.DataFrame:
-    """Add HH:MM:SS columns for runtime metrics that are stored in seconds."""
-    time_columns = {
-        "time_total_s": "time_formatted",
-        "load_dataset_time_s": "load_dataset_time_formatted",
-        "train_model_time_s": "train_model_time_formatted",
-        "ray_put_time_s": "ray_put_time_formatted",
-        "ray_get_time_s": "ray_get_time_formatted",
-        "ray_overhead_time_s": "ray_overhead_time_formatted",
-    }
-    for source_col, formatted_col in time_columns.items():
-        if source_col in results_df.columns:
-            results_df[formatted_col] = results_df[source_col].apply(format_time_hms)
-    return results_df
-
-
-def add_runtime_summary_metrics(summary_data: dict, results_df: pd.DataFrame) -> dict:
-    """Add per-trial average runtime metrics to the summary row."""
-    summary_time_columns = {
-        "load_dataset_time_s": "avg_load_dataset_time_s",
-        "train_model_time_s": "avg_train_model_time_s",
-        "ray_put_time_s": "avg_ray_put_time_s",
-        "ray_get_time_s": "avg_ray_get_time_s",
-        "ray_overhead_time_s": "avg_ray_overhade_time_s",
-    }
-    for source_col, summary_col in summary_time_columns.items():
-        if source_col not in results_df.columns:
-            continue
-        values = pd.to_numeric(results_df[source_col], errors="coerce").dropna()
-        if values.empty:
-            continue
-
-        mean_value = float(values.mean())
-        summary_data[summary_col] = mean_value
-        summary_data[f"{summary_col.removesuffix('_s')}_formatted"] = format_time_hms(mean_value)
-
-    if "ray_overhead_time_s" in results_df.columns:
-        values = pd.to_numeric(results_df["ray_overhead_time_s"], errors="coerce").dropna()
-        if not values.empty:
-            total_value = float(values.sum())
-            summary_data["total_ray_overhade_time_s"] = total_value
-            summary_data["total_ray_overhade_time_formatted"] = format_time_hms(total_value)
-
-    return summary_data
-
-
-def load_experiment_class(file_path: str, class_name: str):
-    try:
-        parent_dir = Path(file_path).parent.parent.parent
-        if str(parent_dir) not in sys.path:
-            sys.path.insert(0, str(parent_dir))
-        
-        spec = importlib.util.spec_from_file_location("experiment_module", file_path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return getattr(module, class_name)
-    except Exception as e:
-        print(f"Error loading experiment class from {file_path}: {e}")
-        import traceback
-        traceback.print_exc()
-        return None
+from experiment_registry import MODEL_REGISTRY, load_experiment_class
 
 
 def main():
@@ -90,17 +17,7 @@ def main():
         "--model", 
         type=str, 
         required=True,
-        choices=[
-            "tide",
-            "tide_gluonts",
-            "itransformer_gluonts",
-            "dlinear",
-            "dlinear_gluonts",
-            "patchtst",
-            "patchtst_gluonts",
-            "timesfm",
-            "chronos2",
-        ],
+        choices=sorted(MODEL_REGISTRY),
         help="Model experiment to run"
     )
     parser.add_argument(
@@ -156,65 +73,34 @@ def main():
         action="store_true",
         help="Use SHM-backed dataset with Ray actor caching (zero-copy)",
     )
+    parser.add_argument(
+        "--use_ordered_search",
+        action="store_true",
+        help="Run trials with OrderByParamSearch using ordered_search in tune config",
+    )
     
     args = parser.parse_args()
+
+    import pandas as pd
+    from result_summary import (
+        RUNTIME_COLUMNS,
+        add_formatted_time_columns,
+        add_runtime_summary_metrics,
+        filter_global_system_metrics,
+        format_time_hms,
+    )
     
     base_dir = Path(__file__).parent
     
-    model_map = {
-        "tide": (
-            "models/tide_experiment/tide_experiment.py",
-            "TiDEExperiment",
-            "configs/tide_experiment"
-        ),
-        "tide_gluonts": (
-            "models/tide_gluonts_experiment/tide_gluonts_experiment.py",
-            "TiDEGluontsExperiment",
-            "configs/tide_gluonts_experiment"
-        ),
-        "itransformer_gluonts": (
-            "models/itransformer_gluonts_experiment/itransformer_gluonts_experiment.py",
-            "ITransformerGluontsExperiment",
-            "configs/itransformer_gluonts_experiment"
-        ),
-        "dlinear": (
-            "models/dlinear_experiment/dlinear_experiment.py",
-            "DLinearExperiment",
-            "configs/dlinear_experiment"
-        ),
-        "dlinear_gluonts": (
-            "models/dlinear_gluonts_experiment/dlinear_gluonts_experiment.py",
-            "DLinearGluontsExperiment",
-            "configs/dlinear_gluonts_experiment"
-        ),
-        "patchtst": (
-            "models/patchtst_experiment/patchtst_experiment.py",
-            "PatchTSTExperiment",
-            "configs/patchtst_experiment"
-        ),
-        "patchtst_gluonts": (
-            "models/patchtst_gluonts_experiment/patchtst_gluonts_experiment.py",
-            "PatchTSTGluontsExperiment",
-            "configs/patchtst_gluonts_experiment"
-        ),
-        "timesfm": (
-            "models/timesfm_experiment/timesfm_experiment.py",
-            "TimesFMExperiment",
-            "configs/timesfm_experiment"
-        ),
-        "chronos2": (
-            "models/chronos2_experiment/chronos2_experiment.py",
-            "Chronos2Experiment",
-            "configs/chronos2_experiment"
-        ),
-    }
-    
-    if args.model not in model_map:
+    if args.model not in MODEL_REGISTRY:
         print(f"Error: Unknown model '{args.model}'")
-        print(f"Available models: {list(model_map.keys())}")
+        print(f"Available models: {list(MODEL_REGISTRY.keys())}")
         return 1
     
-    file_path, class_name, default_config_dir = model_map[args.model]
+    model_spec = MODEL_REGISTRY[args.model]
+    file_path = model_spec.file_path
+    class_name = model_spec.class_name
+    default_config_dir = model_spec.config_dir
     full_file_path = base_dir / file_path
     
     if not full_file_path.exists():
@@ -231,7 +117,14 @@ def main():
         return 1
     
     print(f"Loading {class_name} from {file_path}...")
-    ExperimentClass = load_experiment_class(str(full_file_path), class_name)
+    try:
+        ExperimentClass = load_experiment_class(str(full_file_path), class_name)
+    except Exception as e:
+        print(f"Error loading experiment class from {full_file_path}: {e}")
+        import traceback
+
+        traceback.print_exc()
+        return 1
     
     if ExperimentClass is None:
         print("Failed to load experiment class.")
@@ -298,6 +191,7 @@ def main():
             max_concurrent=args.max_concurrent,
             num_trials=args.num_trials,
             use_shm=args.use_shm,
+            use_ordered_search=args.use_ordered_search,
         )
         
         # Only calculate total time if --time flag is set
@@ -326,25 +220,11 @@ def main():
                     
             elif args.log_sys_usage and not args.time:
                 # Keep performance columns + time_total_s (time per trial is always kept)
-                runtime_cols = [
-                    "time_total_s",
-                    "load_dataset_time_s",
-                    "train_model_time_s",
-                    "ray_put_time_s",
-                    "ray_get_time_s",
-                    "ray_overhead_time_s",
-                ]
-                keep_cols = [col for col in results_df.columns if col.startswith("perf/") or col.startswith("config/") or col in ["model_parameters", "trial_id", "date", "pid", "hostname", "node_ip", "timestamp", "dataset_key", "ray_cache_hit", *runtime_cols]]
+                keep_cols = [col for col in results_df.columns if col.startswith("perf/") or col.startswith("config/") or col in ["model_parameters", "trial_id", "date", "pid", "hostname", "node_ip", "timestamp", "dataset_key", "ray_cache_hit", *RUNTIME_COLUMNS]]
                 results_df = results_df[keep_cols]
                 results_df = add_formatted_time_columns(results_df)
                 # Remove time-related metrics from global_avg_metrics (summary only)
-                global_avg_metrics = {
-                    k: v
-                    for k, v in global_avg_metrics.items()
-                    if k.startswith("avg_perf/")
-                    or k.startswith("peak_perf/")
-                    or k.startswith("active_avg_perf/")
-                }
+                global_avg_metrics = filter_global_system_metrics(global_avg_metrics)
                 
             elif args.time and args.log_sys_usage:
                 # If both flags are set, keep everything

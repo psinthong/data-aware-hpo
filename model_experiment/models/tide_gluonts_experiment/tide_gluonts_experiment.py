@@ -1,16 +1,15 @@
 import importlib
 import time
 import warnings
-from typing import Any, Dict, Tuple
+from typing import Any, Dict
 
 import ray
-import torch
 from ray import tune
 
 from class_experiment import BaseRayTuneExperiment
-from data_cache_actor import DataCacheActor
-from hashfuc import make_shm_dataset_key
-from shm_gluonts_dataset import (
+from utils.data_shm.cache_actor import DataCacheActor
+from utils.data_shm.cache_key import make_shm_dataset_key
+from utils.data_shm.gluonts_dataset import (
     RegularGluonTSDataset,
     ShmGluonTSDataset,
     load_csv_to_regular,
@@ -19,32 +18,27 @@ from shm_gluonts_dataset import (
 from utils.patch_util_monitor import patch_util_monitor
 
 
-def _import_gluonts_components() -> Tuple[Any, Any]:
-    try:
-        dataset_module = importlib.import_module("gluonts.dataset.common")
-        tide_module = importlib.import_module("gluonts.torch.model.tide")
-    except ImportError as e:
-        raise ImportError(
-            "GluonTS TiDE dependencies are missing. "
-            "Install with: pip install gluonts"
-        ) from e
-
-    return dataset_module.ListDataset, tide_module.TiDEEstimator
-
-
 def _import_tide_estimator():
     try:
-        mod = importlib.import_module("gluonts.torch.model.tide")
-    except ImportError as e:
+        module = importlib.import_module("gluonts.torch.model.tide")
+    except ImportError as exc:
         raise ImportError(
-            "GluonTS TiDE dependencies are missing. "
-            "Install with: pip install gluonts"
-        ) from e
-    return mod.TiDEEstimator
+            "GluonTS TiDE dependencies are missing. Install with: pip install gluonts"
+        ) from exc
+    return module.TiDEEstimator
+
+
+def _prepare_tide_runtime() -> None:
+    warnings.filterwarnings("ignore", category=DeprecationWarning)
+    warnings.filterwarnings("ignore", category=FutureWarning)
+
+    import torch
+
+    if hasattr(torch, "set_float32_matmul_precision"):
+        torch.set_float32_matmul_precision("medium")
 
 
 class TiDEGluontsExperiment(BaseRayTuneExperiment):
-
     CACHE_ACTOR_NAME = "TiDE_DataCache"
 
     def __init__(self):
@@ -53,114 +47,42 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
         self._num_variates = None
         self._cache_actor = None
 
+    def cfg(self, config: Dict[str, Any], key: str, default: Any) -> Any:
+        return config.get(key, self.model_config.get(key, default))
+
     def load_data(self, data_path: str, **kwargs) -> Any:
         print(f"[{self.name}] Loading data from: {data_path}")
         loader_kwargs = self._build_dataset_loader_kwargs({}, **kwargs)
         self._dataset = load_csv_to_regular(data_path, **loader_kwargs)
         self._num_variates = len(self._dataset)
-
         print(f"[{self.name}] Created GluonTS dataset with {self._num_variates} variates")
         return self._dataset
 
-    def create_train_function(self, data_path: str, **kwargs) -> callable:
-        model_config = self.model_config
-
-        # Validate GluonTS imports in the driver process.
-        _import_gluonts_components()
-
-        def train_fn(config):
-            warnings.filterwarnings("ignore", category=DeprecationWarning)
-            warnings.filterwarnings("ignore", category=FutureWarning)
-
-            if hasattr(torch, "set_float32_matmul_precision"):
-                torch.set_float32_matmul_precision("medium")
-
-            restore_monitor = None
-            if config.get("log_sys_usage", False):
-                restore_monitor = patch_util_monitor()
-
-            try:
-                _, TiDEEstimator = _import_gluonts_components()
-                load_start = time.perf_counter()
-                dataset = self.load_data(
-                    data_path,
-                    freq=config.get("freq", model_config.get("freq", "min")),
-                    **kwargs,
-                )
-                load_dataset_time_s = time.perf_counter() - load_start
-
-                collected_metrics = {
-                    "load_dataset_time_s": load_dataset_time_s,
-                }
-
-                precision = 32 if config.get("f32_precision", model_config.get("f32_precision", True)) else 16
-
-                trainer_kwargs = dict(
-                    max_epochs=config.get("max_epochs", model_config.get("max_epochs", 5)),
-                    accelerator="auto",
-                    devices="auto",
-                    enable_progress_bar=False,
-                    enable_model_summary=False,
-                    logger=False,
-                    precision=precision,
-                )
-
-                estimator = TiDEEstimator(
-                    freq=config.get("freq", model_config.get("freq", "h")),
-                    prediction_length=config.get("prediction_length", model_config.get("prediction_length", 96)),
-                    context_length=config.get("context_length", model_config.get("context_length", 192)),
-                    batch_size=config.get("batch_size", model_config.get("batch_size", 64)),
-                    num_batches_per_epoch=config.get(
-                        "num_batches_per_epoch",
-                        model_config.get("num_batches_per_epoch", 100),
-                    ),
-                    lr=config.get("lr", model_config.get("lr", 1e-3)),
-                    trainer_kwargs=trainer_kwargs,
-                )
-
-                try:
-                    train_start = None
-                    RegularGluonTSDataset.patch_estimator_transforms(estimator)
-                    train_start = time.perf_counter()
-                    predictor = estimator.train(
-                        dataset,
-                        cache_data=True,
-                        shuffle_buffer_length=config.get(
-                            "shuffle_buffer_length",
-                            model_config.get("shuffle_buffer_length", 1024),
-                        ),
-                    )
-                    collected_metrics["train_model_time_s"] = time.perf_counter() - train_start
-
-                    prediction_net = getattr(predictor, "prediction_net", None)
-                    if prediction_net is not None and hasattr(prediction_net, "parameters"):
-                        collected_metrics["model_parameters"] = sum(
-                            p.numel() for p in prediction_net.parameters()
-                        )
-                except Exception as exc:
-                    if "train_model_time_s" not in collected_metrics and train_start is not None:
-                        collected_metrics["train_model_time_s"] = time.perf_counter() - train_start
-                    collected_metrics["failed"] = 1
-                    collected_metrics["error_type"] = type(exc).__name__
-                    collected_metrics["error"] = str(exc)[:500]
-
-                tune.report(collected_metrics)
-            finally:
-                if restore_monitor is not None:
-                    restore_monitor()
-
-        return train_fn
-
-    # ---- SHM mode helpers ----
-
-    def _build_dataset_loader_kwargs(self, config: Dict[str, Any], **kwargs) -> Dict[str, Any]:
+    def _build_dataset_loader_kwargs(
+        self,
+        config: Dict[str, Any],
+        **kwargs,
+    ) -> Dict[str, Any]:
         return {
-            "date_column": kwargs.get("date_column", self.model_config.get("date_column", "date")),
-            "freq": config.get("freq", kwargs.get("freq", self.model_config.get("freq", "h"))),
-            "normalize": bool(kwargs.get("normalize", self.model_config.get("normalize", True))),
-            "fill_nan": bool(kwargs.get("fill_nan", self.model_config.get("fill_nan", True))),
+            "date_column": kwargs.get(
+                "date_column",
+                self.model_config.get("date_column", "date"),
+            ),
+            "freq": config.get(
+                "freq",
+                kwargs.get("freq", self.model_config.get("freq", "h")),
+            ),
+            "normalize": bool(
+                kwargs.get("normalize", self.model_config.get("normalize", True))
+            ),
+            "fill_nan": bool(
+                kwargs.get("fill_nan", self.model_config.get("fill_nan", True))
+            ),
             "apply_resample": bool(
-                kwargs.get("apply_resample", self.model_config.get("apply_resample", True))
+                kwargs.get(
+                    "apply_resample",
+                    self.model_config.get("apply_resample", True),
+                )
             ),
         }
 
@@ -172,9 +94,6 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
         self._cache_actor = actor
         return actor
 
-    def _build_shm_loader_kwargs(self, config: Dict[str, Any], **kwargs) -> Dict[str, Any]:
-        return self._build_dataset_loader_kwargs(config, **kwargs)
-
     def _build_shm_dataset_key(self, data_path: str, loader_kwargs: Dict[str, Any]) -> str:
         return make_shm_dataset_key(
             data_path=data_path,
@@ -182,18 +101,53 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
             normalize=loader_kwargs["normalize"],
             fill_nan=loader_kwargs["fill_nan"],
             apply_resample=loader_kwargs["apply_resample"],
+            date_column=loader_kwargs["date_column"],
         )
 
-    def create_train_function_shm(self, data_path: str, **kwargs) -> callable:
+    def _build_trainer_kwargs(self, config: Dict[str, Any]) -> Dict[str, Any]:
+        precision = 32 if self.cfg(config, "f32_precision", True) else 16
+        return {
+            "max_epochs": self.cfg(config, "max_epochs", 5),
+            "accelerator": "auto",
+            "devices": "auto",
+            "enable_progress_bar": False,
+            "enable_model_summary": False,
+            "logger": False,
+            "precision": precision,
+        }
+
+    def _build_estimator_kwargs(
+        self,
+        config: Dict[str, Any],
+        trainer_kwargs: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        return {
+            "freq": self.cfg(config, "freq", "h"),
+            "prediction_length": self.cfg(config, "prediction_length", 96),
+            "context_length": self.cfg(config, "context_length", 192),
+            "batch_size": self.cfg(config, "batch_size", 64),
+            "num_batches_per_epoch": self.cfg(
+                config,
+                "num_batches_per_epoch",
+                100,
+            ),
+            "lr": self.cfg(config, "lr", 1e-3),
+            "trainer_kwargs": trainer_kwargs,
+        }
+
+    def _add_model_parameter_metrics(self, metrics: Dict[str, Any], predictor: Any) -> None:
+        prediction_net = getattr(predictor, "prediction_net", None)
+        if prediction_net is not None and hasattr(prediction_net, "parameters"):
+            metrics["model_parameters"] = sum(
+                p.numel() for p in prediction_net.parameters()
+            )
+
+    def create_train_function(self, data_path: str, **kwargs) -> callable:
+        _import_tide_estimator()
         model_config = self.model_config
-        cache_actor = self._get_or_create_cache_actor()
 
         def train_fn(config):
-            warnings.filterwarnings("ignore", category=DeprecationWarning)
-            warnings.filterwarnings("ignore", category=FutureWarning)
-
-            if hasattr(torch, "set_float32_matmul_precision"):
-                torch.set_float32_matmul_precision("medium")
+            _prepare_tide_runtime()
 
             restore_monitor = None
             if config.get("log_sys_usage", False):
@@ -202,61 +156,26 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
             try:
                 TiDEEstimator = _import_tide_estimator()
 
-                loader_kwargs = self._build_shm_loader_kwargs(config, **kwargs)
-                dataset_key = self._build_shm_dataset_key(data_path, loader_kwargs)
                 load_start = time.perf_counter()
-                entry = ray.get(
-                    cache_actor.get_or_load_shm.remote(
-                        dataset_key,
-                        data_path,
-                        load_csv_to_shm,
-                        loader_kwargs,
+                dataset = self.load_data(
+                    data_path,
+                    freq=self.cfg(config, "freq", "min"),
+                    **kwargs,
+                )
+                collected_metrics = {
+                    "load_dataset_time_s": time.perf_counter() - load_start,
+                }
+
+                estimator = TiDEEstimator(
+                    **self._build_estimator_kwargs(
+                        config,
+                        self._build_trainer_kwargs(config),
                     )
                 )
 
-                dataset = ShmGluonTSDataset(entry["shm_refs"])
-                ray_put_time_s = float(entry.get("request_ray_put_time_s", 0.0))
-                ray_get_time_s = float(getattr(dataset, "ray_get_time_s", 0.0))
-                ray_overhead_time_s = ray_put_time_s + ray_get_time_s
-                load_dataset_time_s = time.perf_counter() - load_start
-
-                collected_metrics = {
-                    "dataset_key": dataset_key,
-                    "load_dataset_time_s": load_dataset_time_s,
-                    "ray_put_time_s": ray_put_time_s,
-                    "ray_get_time_s": ray_get_time_s,
-                    "ray_overhead_time_s": ray_overhead_time_s,
-                    "ray_cache_hit": int(bool(entry.get("cache_hit", False))),
-                }
-
-                precision = 32 if config.get("f32_precision", model_config.get("f32_precision", True)) else 16
-
-                trainer_kwargs = dict(
-                    max_epochs=config.get("max_epochs", model_config.get("max_epochs", 5)),
-                    accelerator="auto",
-                    devices="auto",
-                    enable_progress_bar=False,
-                    enable_model_summary=False,
-                    logger=False,
-                    precision=precision,
-                )
-
-                estimator = TiDEEstimator(
-                    freq=config.get("freq", model_config.get("freq", "h")),
-                    prediction_length=config.get("prediction_length", model_config.get("prediction_length", 96)),
-                    context_length=config.get("context_length", model_config.get("context_length", 192)),
-                    batch_size=config.get("batch_size", model_config.get("batch_size", 64)),
-                    num_batches_per_epoch=config.get(
-                        "num_batches_per_epoch",
-                        model_config.get("num_batches_per_epoch", 100),
-                    ),
-                    lr=config.get("lr", model_config.get("lr", 1e-3)),
-                    trainer_kwargs=trainer_kwargs,
-                )
-
+                train_start = None
                 try:
-                    train_start = None
-                    ShmGluonTSDataset.patch_estimator_transforms(estimator)
+                    RegularGluonTSDataset.patch_estimator_transforms(estimator)
                     train_start = time.perf_counter()
                     predictor = estimator.train(
                         dataset,
@@ -266,16 +185,15 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
                             model_config.get("shuffle_buffer_length", 1024),
                         ),
                     )
-                    collected_metrics["train_model_time_s"] = time.perf_counter() - train_start
-
-                    prediction_net = getattr(predictor, "prediction_net", None)
-                    if prediction_net is not None and hasattr(prediction_net, "parameters"):
-                        collected_metrics["model_parameters"] = sum(
-                            p.numel() for p in prediction_net.parameters()
-                        )
+                    collected_metrics["train_model_time_s"] = (
+                        time.perf_counter() - train_start
+                    )
+                    self._add_model_parameter_metrics(collected_metrics, predictor)
                 except Exception as exc:
-                    if "train_model_time_s" not in collected_metrics and train_start is not None:
-                        collected_metrics["train_model_time_s"] = time.perf_counter() - train_start
+                    if train_start is not None:
+                        collected_metrics["train_model_time_s"] = (
+                            time.perf_counter() - train_start
+                        )
                     collected_metrics["failed"] = 1
                     collected_metrics["error_type"] = type(exc).__name__
                     collected_metrics["error"] = str(exc)[:500]
@@ -287,50 +205,79 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
 
         return train_fn
 
-    def run_experiment(
-        self,
-        data_path: str,
-        output_file: str = None,
-        time_tracking: bool = False,
-        log_sys_usage: bool = False,
-        max_concurrent: int = None,
-        num_trials: int = None,
-        use_shm: bool = False,
-        **kwargs,
-    ) -> Dict[str, Any]:
-        search_space = self.build_search_space()
-        tune_settings = self.get_tune_settings(max_concurrent=max_concurrent, num_trials=num_trials)
+    def create_train_function_shm(self, data_path: str, **kwargs) -> callable:
+        _import_tide_estimator()
+        model_config = self.model_config
+        cache_actor = self._get_or_create_cache_actor()
 
-        self.init_ray()
+        def train_fn(config):
+            _prepare_tide_runtime()
 
-        if use_shm:
-            print(f"[{self.name}] Using SHM-backed dataset with actor caching")
-            train_fn = self.create_train_function_shm(data_path, **kwargs)
-        else:
-            train_fn = self.create_train_function(data_path, **kwargs)
+            restore_monitor = None
+            if config.get("log_sys_usage", False):
+                restore_monitor = patch_util_monitor()
 
-        resources = self.build_resources(
-            tune_settings["cpus_per_trial"],
-            tune_settings["gpus_per_trial"],
-        )
-        tuner = self.build_tuner(
-            train_fn=train_fn,
-            resources=resources,
-            num_samples=tune_settings["num_samples"],
-            max_concurrent_trials=tune_settings["max_concurrent_trials"],
-            param_space={**search_space, "log_sys_usage": log_sys_usage},
-        )
+            try:
+                TiDEEstimator = _import_tide_estimator()
 
-        result_grid = tuner.fit()
+                loader_kwargs = self._build_dataset_loader_kwargs(config, **kwargs)
+                dataset_key = self._build_shm_dataset_key(data_path, loader_kwargs)
+                load_start = time.perf_counter()
+                entry = ray.get(
+                    cache_actor.get_or_load_shm.remote(
+                        dataset_key,
+                        data_path,
+                        load_csv_to_shm,
+                        loader_kwargs,
+                    )
+                )
+                dataset = ShmGluonTSDataset(entry["shm_refs"])
+                ray_put_time_s = float(entry.get("request_ray_put_time_s", 0.0))
+                ray_get_time_s = float(getattr(dataset, "ray_get_time_s", 0.0))
+                collected_metrics = {
+                    "dataset_key": dataset_key,
+                    "load_dataset_time_s": time.perf_counter() - load_start,
+                    "ray_put_time_s": ray_put_time_s,
+                    "ray_get_time_s": ray_get_time_s,
+                    "ray_overhead_time_s": ray_put_time_s + ray_get_time_s,
+                    "ray_cache_hit": int(bool(entry.get("cache_hit", False))),
+                }
 
-        self.results_df = self.cleanup_results_dataframe(result_grid.get_dataframe())
-        global_avg_metrics = self.aggregate_system_metrics(result_grid, log_sys_usage)
+                estimator = TiDEEstimator(
+                    **self._build_estimator_kwargs(
+                        config,
+                        self._build_trainer_kwargs(config),
+                    )
+                )
 
-        print(f"\n[{self.name}] Experiment completed!")
-        print(f"[{self.name}] Results:")
-        print(self.results_df)
+                train_start = None
+                try:
+                    ShmGluonTSDataset.patch_estimator_transforms(estimator)
+                    train_start = time.perf_counter()
+                    predictor = estimator.train(
+                        dataset,
+                        cache_data=True,
+                        shuffle_buffer_length=config.get(
+                            "shuffle_buffer_length",
+                            model_config.get("shuffle_buffer_length", 1024),
+                        ),
+                    )
+                    collected_metrics["train_model_time_s"] = (
+                        time.perf_counter() - train_start
+                    )
+                    self._add_model_parameter_metrics(collected_metrics, predictor)
+                except Exception as exc:
+                    if train_start is not None:
+                        collected_metrics["train_model_time_s"] = (
+                            time.perf_counter() - train_start
+                        )
+                    collected_metrics["failed"] = 1
+                    collected_metrics["error_type"] = type(exc).__name__
+                    collected_metrics["error"] = str(exc)[:500]
 
-        return {
-            "results_df": self.results_df,
-            "global_avg_metrics": global_avg_metrics,
-        }
+                tune.report(collected_metrics)
+            finally:
+                if restore_monitor is not None:
+                    restore_monitor()
+
+        return train_fn

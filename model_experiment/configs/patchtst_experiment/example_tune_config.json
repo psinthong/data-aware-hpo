@@ -11,7 +11,14 @@
         "type": "choice",
         "values": [96,128,256]
     },
-    "num_samples": 1,
+    "freq": {
+        "type": "choice",
+        "values": ["min","h","d"]
+    },
+    "ordered_search": {
+        "key_path": "freq",
+        "ascending": false
+    },
     "cpus_per_trial": 0,
     "gpus_per_trial": 1
 }

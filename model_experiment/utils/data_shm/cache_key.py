@@ -4,6 +4,27 @@ import json
 from typing import Any, Dict, Optional
 
 
+def _file_identity(data_path: str) -> Dict[str, Any]:
+    path = Path(data_path).resolve()
+    return {
+        "data_path": str(path),
+        "file_mtime_ns": path.stat().st_mtime_ns,
+    }
+
+
+def _make_cache_key(prefix: str, freq: Optional[str], payload: Dict[str, Any]) -> str:
+    text = json.dumps(payload, sort_keys=True, default=str)
+    digest = hashlib.sha1(text.encode()).hexdigest()[:12]
+    freq_token = freq or "none"
+    return f"{prefix}_freq_{freq_token}_{digest}"
+
+
+def _add_extra(payload: Dict[str, Any], extra: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if extra:
+        payload["extra"] = extra
+    return payload
+
+
 def _build_dataset_payload(
     data_path: str,
     date_column: str = "date",
@@ -14,10 +35,8 @@ def _build_dataset_payload(
     apply_resample: bool = True,
     extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    path = Path(data_path).resolve()
     payload: Dict[str, Any] = {
-        "data_path": str(path),
-        "file_mtime_ns": path.stat().st_mtime_ns,
+        **_file_identity(data_path),
         "date_column": date_column,
         "freq": freq,
         "robust_scale": robust_scale,
@@ -25,9 +44,7 @@ def _build_dataset_payload(
         "use_covariates": use_covariates,
         "apply_resample": apply_resample,
     }
-    if extra:
-        payload["extra"] = extra
-    return payload
+    return _add_extra(payload, extra)
 
 
 def make_dataset_key(
@@ -50,10 +67,7 @@ def make_dataset_key(
         apply_resample=apply_resample,
         extra=extra,
     )
-    text = json.dumps(payload, sort_keys=True, default=str)
-    digest = hashlib.sha1(text.encode()).hexdigest()[:12]
-    freq_token = freq or "none"
-    return f"dataset_freq_{freq_token}_{digest}"
+    return _make_cache_key("dataset", freq, payload)
 
 
 def make_shm_dataset_key(
@@ -63,28 +77,25 @@ def make_shm_dataset_key(
     normalize: bool = True,
     fill_nan: bool = True,
     apply_resample: bool = False,
+    date_column: str = "date",
     extra: Optional[Dict[str, Any]] = None,
 ) -> str:
-    path = Path(data_path).resolve()
     payload: Dict[str, Any] = {
-        "data_path": str(path),
-        "file_mtime_ns": path.stat().st_mtime_ns,
+        **_file_identity(data_path),
+        "date_column": date_column,
         "freq": freq,
         "start": start,
         "normalize": normalize,
         "fill_nan": fill_nan,
         "apply_resample": apply_resample,
     }
-    if extra:
-        payload["extra"] = extra
-    text = json.dumps(payload, sort_keys=True, default=str)
-    digest = hashlib.sha1(text.encode()).hexdigest()[:12]
-    freq_token = freq or "none"
-    return f"shm_freq_{freq_token}_{digest}"
+    return _make_cache_key("shm", freq, _add_extra(payload, extra))
 
 
 if __name__ == "__main__":
-    default_path = Path(__file__).resolve().parent / "dataset" / "weather" / "weather.csv"
+    default_path = (
+        Path(__file__).resolve().parent.parent / "dataset" / "weather" / "weather.csv"
+    )
     key = make_dataset_key(
         data_path=str(default_path),
         freq="min",

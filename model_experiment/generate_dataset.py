@@ -104,17 +104,27 @@ def generate_dataset(
         raise ValueError("noise_scale must be >= 0")
 
     freq_map = {
+        "s": timedelta(seconds=1),
+        "sec": timedelta(seconds=1),
+        "second": timedelta(seconds=1),
         "min": timedelta(minutes=1),
         "h": timedelta(hours=1),
         "d": timedelta(days=1),
     }
     if freq not in freq_map:
-        raise ValueError("freq must be one of: min, h, d")
+        raise ValueError("freq must be one of: s, sec, second, min, h, d")
 
     rng = np.random.default_rng(seed)
 
-    minute_per_step = {"min": 1, "h": 60, "d": 1440}[freq]
-    day_period = max(1, int((24 * 60) / minute_per_step))
+    seconds_per_step = {
+        "s": 1,
+        "sec": 1,
+        "second": 1,
+        "min": 60,
+        "h": 3600,
+        "d": 86400,
+    }[freq]
+    day_period = max(1, int((24 * 60 * 60) / seconds_per_step))
     week_period = max(1, day_period * 7)
 
     # Values are intentionally normalized to keep size estimation stable with float_format='%.6f'.
@@ -221,8 +231,8 @@ def main() -> None:
         "-f",
         type=str,
         default="min",
-        choices=["min", "h", "d"],
-        help="Timestamp frequency",
+        choices=["s", "sec", "second", "min", "h", "d"],
+        help="Timestamp frequency: s/sec/second, min, h, or d",
     )
     parser.add_argument(
         "--seed",

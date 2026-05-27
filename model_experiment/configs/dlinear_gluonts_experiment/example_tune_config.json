@@ -30,6 +30,10 @@
             "h"
         ]
     },
-    "cpus_per_trial": 5,
-    "gpus_per_trial": 0
+    "ordered_search": {
+        "key_path": "freq",
+        "ascending": false
+    },
+    "cpus_per_trial": 0,
+    "gpus_per_trial": 1
 }

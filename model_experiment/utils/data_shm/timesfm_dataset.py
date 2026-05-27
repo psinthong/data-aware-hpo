@@ -12,7 +12,7 @@ but reads from shared memory so concurrent Ray Tune trials can share one
 preprocessed copy of the dataset.
 
 Reuses preprocess_arrays / preprocess_to_shm / ShmRefs / PreprocessedArrays
-from shm_gluonts_dataset.py so regular and SHM modes share the exact same
+from gluonts_dataset.py so regular and SHM modes share the exact same
 preprocessing path.
 
 Zero-copy invariant
@@ -39,7 +39,7 @@ import ray
 import torch
 from torch.utils.data import Dataset
 
-from shm_gluonts_dataset import (
+from .gluonts_dataset import (
     PreprocessedArrays,
     ShmRefs,
     load_csv_raw_target,

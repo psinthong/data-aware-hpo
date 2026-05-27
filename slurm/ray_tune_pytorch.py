@@ -1,4 +1,6 @@
 import os
+from pathlib import Path
+import sys
 import tempfile
 
 import numpy as np
@@ -14,6 +16,11 @@ from torch.utils.data import random_split
 from ray import train, tune
 import ray
 from ray.tune.schedulers import FIFOScheduler
+
+ORDERED_SCHEDULER_DIR = Path(__file__).resolve().parent.parent / "ordered-scheduler"
+if str(ORDERED_SCHEDULER_DIR) not in sys.path:
+    sys.path.insert(0, str(ORDERED_SCHEDULER_DIR))
+
 from search_alg_order import OrderByParamSearch
 
 def load_data(data_dir="./data"):
@@ -43,14 +50,14 @@ def create_dataloaders(trainset, batch_size, num_workers=8):
 
     train_loader = torch.utils.data.DataLoader(
         train_subset,
-        batch_size=batch_size, 
+        batch_size=batch_size,
         shuffle=True,
         num_workers=num_workers
     )
     val_loader = torch.utils.data.DataLoader(
         val_subset,
         batch_size=batch_size,
-        shuffle=False, 
+        shuffle=False,
         num_workers=num_workers
     )
     return train_loader, val_loader
@@ -85,7 +92,7 @@ class Net(nn.Module):
         x = F.relu(self.fc2(x))
         x = self.fc3(x)
         return x
-    
+
 def train_cifar(config):
     net = Net(config["l1"], config["l2"])
     device = config["device"]
@@ -112,7 +119,7 @@ def train_cifar(config):
     else:
         trainset, _ = load_data()
     train_loader, val_loader = create_dataloaders(
-        trainset, 
+        trainset,
         config["batch_size"],
         num_workers=0 if config["smoke_test"] else 8
     )
@@ -129,7 +136,7 @@ def train_cifar(config):
             loss = criterion(outputs, labels)
             loss.backward()
             optimizer.step()
-            
+
             running_loss += loss.item()
 
         # Validation
@@ -222,13 +229,13 @@ def main(config, gpus_per_trial=1):
     ray.init(address=f"{os.environ['HEAD_NODE']}:{os.environ['RAY_PORT']}",_node_ip_address=os.environ['HEAD_NODE'])
 
     scheduler = scheduler = FIFOScheduler()
-    
+
     search_alg = OrderByParamSearch(
         key_path="batch_size",
         ascending=True,
         max_concurrent=0
     )
-    
+
     tuner = tune.Tuner(
         tune.with_resources(
             tune.with_parameters(train_cifar),
@@ -244,7 +251,7 @@ def main(config, gpus_per_trial=1):
         param_space=config,
     )
     results = tuner.fit()
-    
+
     best_result = results.get_best_result("loss", "min")
 
     print(f"Best trial config: {best_result.config}")
@@ -252,6 +259,6 @@ def main(config, gpus_per_trial=1):
     print(f"Best trial final validation accuracy: {best_result.metrics['accuracy']}")
 
     test_best_model(best_result, smoke_test=config["smoke_test"])
-    
+
 
 main(config, gpus_per_trial=1 if torch.cuda.is_available() else 0)

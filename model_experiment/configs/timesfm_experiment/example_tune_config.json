@@ -11,8 +11,12 @@
         "type": "choice",
         "values": [32, 64, 128]
     },
+    "ordered_search": {
+        "key_path": "freq",
+        "ascending": false
+    },
     "num_samples": 4,
-    "cpus_per_trial": 4,
+    "cpus_per_trial": 0,
     "gpus_per_trial": 1,
     "max_concurrent_trials": 1
 }

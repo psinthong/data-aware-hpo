@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
 import json
 import os
+from pathlib import Path
+import sys
 from typing import Any, Dict
 
 import pandas as pd
@@ -16,11 +18,11 @@ class BaseRayTuneExperiment(ABC):
         "cpus_per_trial",
         "gpus_per_trial",
         "max_concurrent_trials",
+        "ordered_search",
     }
     _RESULT_COLUMNS_TO_REMOVE = [
         "checkpoint_dir_name",
         "done",
-        "training_iteration",
         "time_this_iter_s",
         "time_since_restore",
         "iterations_since_restore",
@@ -80,6 +82,8 @@ class BaseRayTuneExperiment(ABC):
             return tune.choice(config["values"])
         if param_type == "randint":
             return tune.randint(config["min"], config["max"])
+        if param_type == "grid_search":
+            return tune.grid_search(config["values"])
 
         raise ValueError(f"Unknown tune type for '{param_name}': {param_type}")
 
@@ -122,6 +126,70 @@ class BaseRayTuneExperiment(ABC):
             resources["gpu"] = gpus_per_trial
         return resources
 
+    def _load_order_by_param_search(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        scheduler_dir = repo_root / "ordered-scheduler"
+        if str(scheduler_dir) not in sys.path:
+            sys.path.insert(0, str(scheduler_dir))
+
+        from search_alg_order import OrderByParamSearch
+
+        return OrderByParamSearch
+
+    def build_search_alg(self, use_ordered_search: bool = False):
+        if not use_ordered_search:
+            return None
+
+        settings = self.tune_config.get("ordered_search")
+        if settings is None:
+            raise ValueError(
+                "--use_ordered_search requires an 'ordered_search' block in tune config."
+            )
+        if not isinstance(settings, dict):
+            raise ValueError("'ordered_search' in tune config must be an object.")
+
+        key_path = settings.get("key_paths", settings.get("key_path"))
+        if isinstance(key_path, str):
+            if not key_path.strip():
+                raise ValueError("'ordered_search.key_path' must be a non-empty string.")
+        elif isinstance(key_path, list):
+            if not key_path or not all(
+                isinstance(path, str) and path.strip() for path in key_path
+            ):
+                raise ValueError(
+                    "'ordered_search.key_paths' must be a non-empty list of strings."
+                )
+        else:
+            raise ValueError(
+                "ordered_search requires 'key_path' as a string or "
+                "'key_paths' as a list of strings."
+            )
+
+        if "max_concurrent" in settings:
+            print(
+                f"[{self.name}] Ignoring ordered_search.max_concurrent; "
+                "use --max_concurrent or max_concurrent_trials instead."
+            )
+
+        ascending = settings.get("ascending", True)
+        if not isinstance(ascending, (bool, list)):
+            raise ValueError("'ordered_search.ascending' must be a bool or list of bools.")
+        constant_grid_search = bool(settings.get("constant_grid_search", False))
+        random_state = settings.get("random_state", None)
+
+        OrderByParamSearch = self._load_order_by_param_search()
+        print(
+            f"[{self.name}] Using OrderByParamSearch "
+            f"key_path={key_path} ascending={ascending} max_concurrent=0"
+        )
+        return OrderByParamSearch(
+            key_path=key_path,
+            ascending=ascending,
+            max_concurrent=0,
+            constant_grid_search=constant_grid_search,
+            random_state=random_state,
+        )
+
     def build_tuner(
         self,
         train_fn: callable,
@@ -129,18 +197,23 @@ class BaseRayTuneExperiment(ABC):
         num_samples: int,
         max_concurrent_trials: int,
         param_space: Dict[str, Any],
+        search_alg: Any = None,
     ):
         scheduler = FIFOScheduler()
+        tune_config_kwargs = {
+            "scheduler": scheduler,
+            "num_samples": num_samples,
+            "max_concurrent_trials": max_concurrent_trials,
+        }
+        if search_alg is not None:
+            tune_config_kwargs["search_alg"] = search_alg
+
         return tune.Tuner(
             tune.with_resources(
                 tune.with_parameters(train_fn),
                 resources=resources,
             ),
-            tune_config=tune.TuneConfig(
-                scheduler=scheduler,
-                num_samples=num_samples,
-                max_concurrent_trials=max_concurrent_trials,
-            ),
+            tune_config=tune.TuneConfig(**tune_config_kwargs),
             param_space=param_space,
         )
 
@@ -231,15 +304,81 @@ class BaseRayTuneExperiment(ABC):
         if removable:
             results_df = results_df.drop(columns=removable)
         return results_df
-    
+
+    def _select_train_function(
+        self,
+        data_path: str,
+        use_shm: bool,
+        **kwargs,
+    ) -> callable:
+        if use_shm:
+            create_shm_train_function = getattr(self, "create_train_function_shm", None)
+            if create_shm_train_function is not None:
+                print(f"[{self.name}] Using SHM-backed dataset with actor caching")
+                return create_shm_train_function(data_path, **kwargs)
+            print(f"[{self.name}] --use_shm is not implemented; using normal CSV loading")
+
+        return self.create_train_function(data_path, **kwargs)
+
+    def _collect_tune_results(self, result_grid: Any, log_sys_usage: bool) -> Dict[str, Any]:
+        self.results_df = self.cleanup_results_dataframe(result_grid.get_dataframe())
+        global_avg_metrics = self.aggregate_system_metrics(result_grid, log_sys_usage)
+
+        print(f"\n[{self.name}] Experiment completed!")
+        print(f"[{self.name}] Results:")
+        print(self.results_df)
+
+        return {
+            "results_df": self.results_df,
+            "global_avg_metrics": global_avg_metrics,
+        }
+
+    def run_experiment(
+        self,
+        data_path: str,
+        output_file: str = None,
+        time_tracking: bool = False,
+        log_sys_usage: bool = False,
+        max_concurrent: int = None,
+        num_trials: int = None,
+        use_shm: bool = False,
+        use_ordered_search: bool = False,
+        **kwargs,
+    ) -> Dict[str, Any]:
+        search_space = self.build_search_space()
+        tune_settings = self.get_tune_settings(
+            max_concurrent=max_concurrent,
+            num_trials=num_trials,
+        )
+
+        self.init_ray()
+
+        train_fn = self._select_train_function(
+            data_path,
+            use_shm=use_shm,
+            **kwargs,
+        )
+
+        resources = self.build_resources(
+            tune_settings["cpus_per_trial"],
+            tune_settings["gpus_per_trial"],
+        )
+        search_alg = self.build_search_alg(use_ordered_search=use_ordered_search)
+        tuner = self.build_tuner(
+            train_fn=train_fn,
+            resources=resources,
+            num_samples=tune_settings["num_samples"],
+            max_concurrent_trials=tune_settings["max_concurrent_trials"],
+            param_space={**search_space, "log_sys_usage": log_sys_usage},
+            search_alg=search_alg,
+        )
+
+        return self._collect_tune_results(tuner.fit(), log_sys_usage)
+
     @abstractmethod
     def load_data(self, data_path: str, **kwargs) -> Any:
         raise NotImplementedError
-    
+
     @abstractmethod
     def create_train_function(self, data_path: str, **kwargs) -> callable:
-        raise NotImplementedError
-    
-    @abstractmethod
-    def run_experiment(self, data_path: str, **kwargs) -> Dict[str, Any]:
         raise NotImplementedError

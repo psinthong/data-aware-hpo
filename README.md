@@ -1,184 +1,370 @@
-# Ray Tune Experiments on Slurm
+# Data-Aware HPO
 
-This repository contains scripts and examples for running distributed hyperparameter tuning with Ray Tune on a Slurm-managed cluster. It also includes a custom Ray Tune search algorithm, `OrderByParamSearch`, which allows sorting trials by a specific hyperparameter.
+This guide is the starting point for running time-series HPO experiments in this repository. It walks through environment setup, dataset generation, model selection, config editing, local/Ray Tune execution, ordered scheduling, and slurm usage.
 
-## Prerequisites
+Repository layout:
 
-Before running the experiments, ensure you have the necessary Python packages installed. You can install them using the provided `requirements.txt` file:
+- [`model_experiment/`](model_experiment): the main framework for model experiments
+- [`ordered-scheduler/`](ordered-scheduler): a custom Ray Tune search algorithm for deterministic trial ordering
+- [`slurm/`](slurm): standalone Ray Tune + slurm example scripts
+
+## 1. Environment Setup
+
+Create a conda environment named `ray_stable`, then install dependencies from [`requirements.txt`](requirements.txt):
 
 ```bash
+conda create -n ray_stable python=3.10.19 -y
+conda activate ray_stable
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-## 1. Running Ray Tune on Slurm
-
-This section explains how to configure and run a Ray Tune job on a Slurm cluster for distributed training. The setup consists of a head node that orchestrates the tuning and multiple worker nodes that execute the training trials.
-
-### File Descriptions
-
-- **`head.sh`**: The main submission script for Slurm. It's responsible for setting up the environment for the head node of the Ray cluster.
-- **`launchWorkers.sh`**: A helper script that is executed on all other allocated nodes to start Ray worker processes and connect them to the head node.
-- **`ray_tune_pytorch.py`**: The core Python script that defines the PyTorch model, the training logic, and the Ray Tune experiment configuration.
-
-### Detailed Configuration: `head.sh`
-
-The `head.sh` script is the entry point for the Slurm job. Let's break down its key components:
+Quickly verify that the experiment CLI is available:
 
 ```bash
-#!/bin/bash
-#SBATCH -p gpu                          # 1. Specify the partition (queue) to run the job on.
-#SBATCH -c 16                           # 2. Request 16 CPUs per task.
-#SBATCH --ntasks-per-node=1             # 3. Run one task on each allocated node.
-#SBATCH --gpus=5                        # 4. Request 5 GPUs per node.
-#SBATCH -t 00:10:00                     # 5. Set a maximum wall-clock time limit of 10 minutes.
-#SBATCH -A xxxxx                     # 6. Specify the project account for resource allocation.
-#SBATCH -J RayTune                      # 7. Set the name of the job to "RayTune".
-
-# Load necessary modules and activate the conda environment
-module load Mamba/23.11.0-0
-conda activate dlrm
-
-# Set up Ray head node environment variables
-export HEAD_NODE=$(hostname) # Get the hostname of the current node, which will be the head.
-export RAY_PORT=34567        # Choose a specific port for the Ray head.
-
-# Get the list of all nodes allocated to the job
-nodes=$(scontrol show hostnames "$SLURM_JOB_NODELIST")
-nodes_array=($nodes)
-head_node=${nodes_array[0]}
-
-echo "Head node: $head_node"
-
-# ... (SSH tunneling instructions for Ray Dashboard) ...
-
-# Start the Ray head node in the background
-ray start --head --dashboard-host=$head_node --node-ip-address=$HEAD_NODE --port=$RAY_PORT --num-cpus=2 --block &
-sleep 20
-
-# Launch worker nodes on all other allocated nodes using srun
-srun launchWorkers.sh &
-ray_cluster_pid=$!
-
-# Run the main Python script for hyperparameter tuning
-python ray_tune_pytorch.py
-
-# Clean up and shut down the Ray cluster after the script finishes
-kill $ray_cluster_pid
+python model_experiment/run_experiment.py --help
 ```
 
-**Explanation:**
-1.  The script begins with `SBATCH` directives that tell Slurm how to allocate resources.
-2.  It then sets environment variables (`HEAD_NODE`, `RAY_PORT`) that are crucial for the Ray cluster to communicate. `HEAD_NODE` stores the address of the master node.
-3.  `ray start --head` initializes the Ray head process on the first allocated node.
-4.  `srun launchWorkers.sh` executes the worker script on the other nodes in the allocation. `srun` is a Slurm command to run parallel jobs.
-5.  Finally, it runs the `ray_tune_pytorch.py` script, which connects to the now-established Ray cluster and starts the tuning process.
+If the command prints help text and the available model list, the environment is ready at a basic level.
 
-### Detailed Configuration: `launchWorkers.sh`
+## 2. Generate a Dataset
 
-This script is simple but essential for creating the distributed cluster. It's executed by `srun` from the `head.sh` script on each allocated node.
+The main dataset script is [`model_experiment/generate_dataset.py`](model_experiment/generate_dataset.py). It creates a synthetic traffic-style CSV by target file size.
+
+Generated schema:
+
+- first column: `date`
+- data columns: `0, 1, 2, ..., OT`
+- final data column: `OT`
+
+Enter the experiment directory:
 
 ```bash
-#!/bin/bash
-
-module load Mamba/23.11.0-0
-conda activate dlrm
-
-# The SLURM_PROCID environment variable is used to differentiate nodes.
-# The process with ID 0 is the one running on the head node.
-if [[ "$SLURM_PROCID" -eq "0" ]]; then
-        echo "Ray head node already started..."
-        sleep 20
-else
-        # For all other nodes, start a Ray worker process.
-        # It connects to the head node using the environment variables set in head.sh.
-        ray start --address "${HEAD_NODE}:${RAY_PORT}" --num-cpus=2 --block
-        sleep 20
-        echo "ray worker started!"
-fi
+cd model_experiment
 ```
 
-**Explanation:**
-- The script checks the `SLURM_PROCID`. If it's `0`, it means the script is running on the head node, so it does nothing.
-- For any other `SLURM_PROCID`, it executes `ray start` without the `--head` flag, which tells Ray to start a worker process and connect to the head node at the address specified by `${HEAD_NODE}:${RAY_PORT}`.
+### Small Local Dataset
 
-### How to Run
+```bash
+python generate_dataset.py \
+  --gbyte 0.01 \
+  --columns 50 \
+  --freq min \
+  --output dataset/synthetic_traffic_0p01gb.csv
+```
 
-1.  **Submit the Job**: Submit the `head.sh` script to the Slurm scheduler.
-    ```bash
-    sbatch head.sh
-    ```
-2.  **Access the Ray Dashboard**: The `head.sh` script will print an SSH command to your Slurm output file (e.g., `slurm-xxxx.out`). This command creates an SSH tunnel that allows you to access the Ray Dashboard from your local machine.
-    ```
-    Copy/Paste the following command into your local terminal 
-    --------------------------------------------------------------------
-    ssh -L 8265:<head-node-hostname>:8265 $USER@lanta.nstda.or.th
-    --------------------------------------------------------------------
-    ```
-    Run this command on your local machine and then navigate to `http://localhost:8265` in your web browser to view the dashboard.
+What this command means:
 
-### Results
+- `--gbyte 0.01`: target file size is about 0.01 GB
+- `--columns 50`: generate 50 data columns after `date`
+- `--freq min`: timestamps are spaced by 1 minute
+- `--output ...csv`: output CSV path
 
-Here is an example of the Ray Dashboard showing the cluster resources and running tasks:
-![Ray Tune on Slurm Result](image/slurm_raytune/-16c.png)
+### Second-Level Dataset
 
-## 2. `OrderByParamSearch` - Custom Search Algorithm
+```bash
+python generate_dataset.py \
+  --gbyte 0.01 \
+  --columns 20 \
+  --freq s \
+  --output dataset/synthetic_seconds.csv
+```
 
-This project includes a custom Ray Tune search algorithm, `OrderByParamSearch`, designed to execute trials in a specific, pre-defined order based on a hyperparameter's value.
+Supported `--freq` values:
 
-### How It Works
+- `s`, `sec`, `second`: second-level timestamps
+- `min`: minute-level timestamps
+- `h`: hourly timestamps
+- `d`: daily timestamps
 
-The `OrderByParamSearch` algorithm (defined in `search_alg_order.py`) extends Ray Tune's `BasicVariantGenerator`. Instead of suggesting trials randomly or with a complex optimization strategy, it performs the following steps:
-1.  **Generate All Configurations**: At the start of the experiment, it generates all possible trial configurations from the search space.
-2.  **Sort Configurations**: It then sorts these configurations based on the value of a specified hyperparameter (e.g., `batch_size`, `lr`). The sorting can be ascending or descending.
-3.  **Queue and Suggest**: The sorted trials are added to a queue. The algorithm then suggests them one by one as resources become available, ensuring they run in the desired order.
+### Control the Dataset Shape
 
-This is particularly useful when you want to prioritize trials, for instance, by running experiments with smaller models or smaller batch sizes first to get quick feedback before moving on to more resource-intensive trials.
+Fix the number of columns and let the script infer rows from the target size:
 
-### Usage and Configuration
+```bash
+python generate_dataset.py \
+  --gbyte 1 \
+  --columns 862 \
+  --freq min \
+  --output dataset/synthetic_traffic_1gb.csv
+```
 
-The algorithm is instantiated and passed to the `tune.Tuner` in the `ray_tune_pytorch.py` script. Here’s how to configure it:
+Fix the number of rows and let the script infer columns from the target size:
+
+```bash
+python generate_dataset.py \
+  --gbyte 1 \
+  --rows 300000 \
+  --freq min \
+  --output dataset/synthetic_from_rows.csv
+```
+
+Do not set `--rows` and `--columns` at the same time, because the script needs to infer one side from `--gbyte`.
+
+Other useful options:
+
+- `--seed`: random seed
+- `--noise-scale`: generated value noise level
+- `--chunk-rows`: rows written per chunk, useful for reducing RAM usage when generating large files
+
+## 3. Choose a Model
+
+Model keys for `--model`:
+
+| Model | Backend | Config directory | Use case |
+|---|---|---|---|
+| `dlinear` | Darts | [`configs/dlinear_experiment`](model_experiment/configs/dlinear_experiment) | Darts DLinear baseline |
+| `tide` | Darts | [`configs/tide_experiment`](model_experiment/configs/tide_experiment) | Darts TiDE baseline |
+| `patchtst` | Transformers/TSFM | [`configs/patchtst_experiment`](model_experiment/configs/patchtst_experiment) | TSFM PatchTST implementation |
+| `dlinear_gluonts` | GluonTS | [`configs/dlinear_gluonts_experiment`](model_experiment/configs/dlinear_gluonts_experiment) | GluonTS DLinear |
+| `tide_gluonts` | GluonTS | [`configs/tide_gluonts_experiment`](model_experiment/configs/tide_gluonts_experiment) | GluonTS TiDE |
+| `patchtst_gluonts` | GluonTS | [`configs/patchtst_gluonts_experiment`](model_experiment/configs/patchtst_gluonts_experiment) | GluonTS PatchTST |
+| `timesfm` | TimesFM/Transformers | [`configs/timesfm_experiment`](model_experiment/configs/timesfm_experiment) | TimesFM LoRA fine-tuning |
+| `chronos2` | chronos-forecasting | [`configs/chronos2_experiment`](model_experiment/configs/chronos2_experiment) | Chronos-2 fine-tuning |
+
+Each model has two config files:
+
+- `example_model_config.json`: fixed/default model parameters
+- `example_tune_config.json`: search space, per-trial resources, and ordered search settings
+
+## 4. Run with run_experiment.sh
+
+The easiest way to run an experiment is to edit [`model_experiment/run_experiment.sh`](model_experiment/run_experiment.sh).
+
+Open the file and change these variables:
 
 ```python
-from search_alg_order import OrderByParamSearch
-
-# ...
-
-search_alg = OrderByParamSearch(
-    key_path="batch_size",
-    ascending=True,
-    max_concurrent=0
-)
-
-tuner = tune.Tuner(
-    # ...
-    tune_config=tune.TuneConfig(
-        search_alg=search_alg,
-        # ...
-    ),
-)
-results = tuner.fit()
+model = "tide"
+data_path = "dataset/weather/weather.csv"
+max_concurrent = 2
+num_trials = 4
 ```
 
-**Configuration Parameters:**
+Example using a generated dataset:
 
-`OrderByParamSearch` accepts the following parameters:
+```python
+model = "patchtst_gluonts"
+data_path = "dataset/synthetic_traffic_0p01gb.csv"
+max_concurrent = 1
+num_trials = 4
+```
 
--   `key_path` (str): This specifies the name of the hyperparameter in your search space that you want to sort the trials by. In the example, `key_path="batch_size"` means the trials will be ordered based on the `batch_size` value.
--   `ascending` (bool): This determines the sorting direction.
-    -   If `True`, trials will be sorted in ascending order (e.g., from the smallest `batch_size` to the largest).
-    -   If `False`, trials will be sorted in descending order.
--   `max_concurrent` (int): This parameter controls how many trials can run simultaneously.
-    -   If set to a positive integer (e.g., `4`), the algorithm will only allow up to that many trials to be active at once.
-    -   If set to `0`, there is no limit. The algorithm will suggest as many trials as Ray Tune can run, effectively utilizing all available cluster resources. This is the recommended setting for maximizing throughput.
+Then run:
 
-### Results
+```bash
+cd model_experiment
+python run_experiment.sh
+```
 
-The following images show the results of two experiments, demonstrating how `OrderByParamSearch` controls the trial execution order.
+The wrapper calls [`run_experiment.py`](model_experiment/run_experiment.py) with configs selected from the model name:
 
-1.  **Ascending Order**: Trials are sorted by `batch_size` in ascending order. The experiment starts with the smallest `batch_size`.
-    ![Ascending Order Result](image/raytune_seach_alg_order/1.png)
+```text
+configs/<model>_experiment/example_model_config.json
+configs/<model>_experiment/example_tune_config.json
+```
 
-2.  **Descending Order**: Trials are sorted by `batch_size` in descending order. The experiment starts with the largest `batch_size`.
-    ![Descending Order Result](image/raytune_seach_alg_order/2.png)
+The current wrapper includes `--use_shm` and `--use_ordered_search` in the command list. Remove those two flags from `cmd` if you want the simplest regular run. If a model does not implement SHM mode, the framework falls back to normal CSV loading.
 
-As shown in the graphs, the order of trial execution directly follows the configuration of the `OrderByParamSearch` algorithm, proving its effectiveness in controlling the experiment flow.
+Results are written to:
+
+```text
+model_experiment/results/<model>/max_concurrent_<N>/
+```
+
+The output includes both a detailed result CSV and a summary CSV.
+
+## 5. Run Directly with the CLI
+
+You can also call the CLI directly:
+
+```bash
+cd model_experiment
+python run_experiment.py \
+  --model patchtst_gluonts \
+  --data dataset/synthetic_traffic_0p01gb.csv \
+  --model_config configs/patchtst_gluonts_experiment/example_model_config.json \
+  --tune_config configs/patchtst_gluonts_experiment/example_tune_config.json \
+  --max_concurrent 1 \
+  --num_trials 4 \
+  --output_file results/patchtst_gluonts/smoke.csv \
+  --log_sys_usage \
+  --time
+```
+
+Common flags:
+
+| Flag | Purpose |
+|---|---|
+| `--model` | Model key, such as `dlinear`, `patchtst_gluonts`, or `timesfm` |
+| `--data` | Path to the input CSV |
+| `--model_config` | Path to the fixed/default model config |
+| `--tune_config` | Path to the search-space and resource config |
+| `--max_concurrent` | Number of concurrent trials; overrides the tune config |
+| `--num_trials` | Total number of trials; overrides `num_samples` |
+| `--output_file` | Path for the detailed result CSV |
+| `--log_sys_usage` | Record CPU/GPU/RAM/VRAM metrics |
+| `--time` | Record runtime metrics and summary timing |
+| `--use_shm` | Use Ray object-store caching to reduce repeated dataset preprocessing |
+| `--use_ordered_search` | Use ordered search from the tune config |
+
+## 6. Edit Configs
+
+Think of the two config files this way:
+
+- `example_model_config.json`: default values the model needs even when not tuning
+- `example_tune_config.json`: parameters to sweep/tune and resources per trial
+
+Example tune config:
+
+```json
+{
+  "lr": {
+    "type": "choice",
+    "values": [1e-6, 1e-5, 1e-4]
+  },
+  "batch_size": {
+    "type": "choice",
+    "values": [128, 256]
+  },
+  "ordered_search": {
+    "key_path": "freq",
+    "ascending": false
+  },
+  "cpus_per_trial": 0,
+  "gpus_per_trial": 1,
+  "num_samples": 4
+}
+```
+
+Supported search-space types:
+
+- `choice`
+- `uniform`
+- `loguniform`
+- `randint`
+- `grid_search`
+
+Important resource keys:
+
+- `cpus_per_trial`: Ray logical CPU resources reserved per trial
+- `gpus_per_trial`: Ray logical GPU resources reserved per trial
+- `max_concurrent_trials`: concurrent trial limit when the CLI does not override it
+- `num_samples`: total trial count when the CLI does not override it
+
+The current main pattern is:
+
+```json
+"ordered_search": {
+  "key_path": "freq",
+  "ascending": false
+},
+"cpus_per_trial": 0,
+"gpus_per_trial": 1
+```
+
+## 7. Use SHM
+
+Add `--use_shm` when you want to reduce repeated CSV loading and preprocessing across multiple trials:
+
+```bash
+python run_experiment.py \
+  --model patchtst_gluonts \
+  --data dataset/synthetic_traffic_0p01gb.csv \
+  --max_concurrent 2 \
+  --num_trials 4 \
+  --use_shm \
+  --time
+```
+
+This is useful when the dataset is large and multiple trials load the same data repeatedly. SHM adapters live in [`model_experiment/utils/data_shm`](model_experiment/utils/data_shm), especially for GluonTS, TimesFM, and Chronos-2 paths.
+
+## 8. Use ordered-scheduler
+
+The ordered scheduler controls the order of trials before Ray Tune runs them. For example, you can run `freq="h"` before `freq="min"`, or sort by multiple keys.
+
+Enable it with:
+
+```bash
+--use_ordered_search
+```
+
+Then configure it in the tune config:
+
+```json
+{
+  "ordered_search": {
+    "key_path": "freq",
+    "ascending": false
+  }
+}
+```
+
+Multiple keys:
+
+```json
+{
+  "ordered_search": {
+    "key_paths": ["freq", "batch_size"],
+    "ascending": [false, true]
+  }
+}
+```
+
+This means:
+
+1. Sort by `freq` descending first.
+2. If `freq` is the same, sort by `batch_size` ascending.
+
+Read more in [`ordered-scheduler/README.md`](ordered-scheduler/README.md).
+
+## 9. Run on slurm
+
+There are two slurm paths.
+
+### Run model_experiment on a Cluster
+
+Use [`model_experiment/start.sh`](model_experiment/start.sh).
+
+Edit the main variables:
+
+```bash
+model="patchtst_gluonts"
+dataSize=1
+max_concurrent=1
+```
+
+Then submit:
+
+```bash
+cd model_experiment
+sbatch start.sh
+```
+
+`start.sh` calls:
+
+```bash
+python run_experiment.py \
+  --model $model \
+  --data /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic_${dataSize}gb.csv \
+  --model_config configs/${model}_experiment/example_model_config.json \
+  --tune_config configs/${model}_experiment/example_tune_config.json \
+  --max_concurrent $max_concurrent \
+  --time \
+  --log_sys_usage
+```
+
+### Run the Standalone Ray Tune + slurm Example
+
+Use the [`slurm/`](slurm) directory:
+
+```bash
+sbatch slurm/head.sh
+```
+
+Read more in [`slurm/README.md`](slurm/README.md).
+
+## 10. Additional Documentation
+
+- [`model_experiment/README.md`](model_experiment/README.md): framework, CLI, config, SHM, and new-model reference
+- [`ordered-scheduler/README.md`](ordered-scheduler/README.md): single-key and multi-key ordered search
+- [`slurm/README.md`](slurm/README.md): Ray Tune with slurm scripts

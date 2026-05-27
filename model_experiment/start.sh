@@ -63,7 +63,6 @@ sleep 20
 # model="tide"
 # model="timesfm"
 # model="tide_gluonts"
-# model="itransformer_gluonts"
 # model="dlinear_gluonts"
 # model="patchtst_gluonts"
 model="chronos2"
@@ -96,4 +95,3 @@ python run_experiment.py \
     --output_file results-gpu/n1/${model}/max_concurrent_${max_concurrent}/${model}_${dataSize}GB_results-log.csv
 ## Shut down Ray worker nodes after the Python script exits ##
 kill $ray_cluster_pid
-

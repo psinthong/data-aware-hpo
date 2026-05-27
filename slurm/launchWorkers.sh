@@ -1,7 +1,7 @@
 #!/bin/bash
 
 module load Mamba/23.11.0-0
-conda activate dlrm
+conda activate ray_stable
 
 if [[ "$SLURM_PROCID" -eq "0" ]]; then
         echo "Ray head node already started..."

@@ -1,6 +1,6 @@
 import os
 import warnings
-from typing import Any, Dict
+from typing import Any
 
 import pandas as pd
 import torch
@@ -14,7 +14,6 @@ from transformers import (
 from tsfm_public.toolkit.dataset import ForecastDFDataset
 from tsfm_public.toolkit.time_series_preprocessor import TimeSeriesPreprocessor
 
-import ray
 from ray import tune
 
 from class_experiment import BaseRayTuneExperiment
@@ -198,37 +197,3 @@ class PatchTSTExperiment(BaseRayTuneExperiment):
                     restore_monitor()
 
         return train_fn
-
-    def run_experiment(self, data_path: str, output_file: str = None, time_tracking: bool = False, log_sys_usage: bool = False, max_concurrent: int = None, num_trials: int = None, **kwargs) -> Dict[str, Any]:
-        search_space = self.build_search_space()
-        train_fn = self.create_train_function(data_path, **kwargs)
-
-        tune_settings = self.get_tune_settings(max_concurrent=max_concurrent, num_trials=num_trials)
-
-        self.init_ray()
-
-        resources = self.build_resources(
-            tune_settings["cpus_per_trial"],
-            tune_settings["gpus_per_trial"],
-        )
-        tuner = self.build_tuner(
-            train_fn=train_fn,
-            resources=resources,
-            num_samples=tune_settings["num_samples"],
-            max_concurrent_trials=tune_settings["max_concurrent_trials"],
-            param_space={**search_space, "log_sys_usage": log_sys_usage},
-        )
-
-        result_grid = tuner.fit()
-
-        self.results_df = self.cleanup_results_dataframe(result_grid.get_dataframe())
-        global_avg_metrics = self.aggregate_system_metrics(result_grid, log_sys_usage)
-
-        print(f"\n[{self.name}] Experiment completed!")
-        print(f"[{self.name}] Results:")
-        print(self.results_df)
-
-        return {
-            "results_df": self.results_df,
-            "global_avg_metrics": global_avg_metrics
-        }
