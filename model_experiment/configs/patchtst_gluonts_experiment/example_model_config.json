@@ -5,7 +5,7 @@
     "patch_len": 16,
     "scaling": "std",
     "max_epochs": 1,
-    "num_batches_per_epoch": 50,
+    "num_batches_per_epoch": 200,
     "date_column": "date",
     "shuffle_buffer_length": 1024,
     "f32_precision": true

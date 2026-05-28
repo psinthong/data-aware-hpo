@@ -1,148 +1,290 @@
 # Model Experiment Reference
 
-This document is the deeper reference for the model experiment framework.
-For a step-by-step first run, start with the repository-level [README.md](../README.md).
+This document explains how to use the `model_experiment` framework: generate
+datasets, run model experiments, choose optional runtime modes, and edit model
+and tune configs.
 
-## Environment Setup (Required)
+Assume commands in this file are run from this directory:
 
-Create and activate a Python environment before running any script.
+```bash
+cd model_experiment
+```
 
-On your cluster, run:
+The environment setup is documented in the repository-level
+[README.md](../README.md).
 
-~~~bash
-conda create -n ray_stable python=3.10.19 -y
-conda activate ray_stable
-python -m pip install --upgrade pip
-pip install -r ../requirements.txt
-~~~
+## 1. Generate Datasets
 
-Notes:
-- [start.sh](start.sh) uses conda activate ray_stable.
-- Dependencies are kept in the repository-level [requirements.txt](../requirements.txt).
-- If you change environment name, update [start.sh](start.sh) accordingly.
+Use [generate_dataset.py](generate_dataset.py) to create synthetic
+traffic-style CSV files. The script writes data in chunks, so it can create
+larger files without holding the full CSV in memory.
 
-## 1. Quick Start with start.sh
+### Output Schema
 
-Edit the 3 main variables in [start.sh](start.sh):
+The generated CSV has this shape:
 
-~~~bash
-model="chronos2"
-dataSize=1
-max_concurrent=1
-~~~
+- First column: `date`
+- Data columns: `0`, `1`, `2`, ..., `OT`
+- The final data column is always `OT`
 
-Then submit:
+For example, `--columns 5` creates:
 
-~~~bash
-sbatch start.sh
-~~~
+```text
+date,0,1,2,3,OT
+```
 
-### Supported values
+### Dataset CLI
 
-- model:
-  - tide
-  - tide_gluonts
-  - dlinear
-  - dlinear_gluonts
-  - patchtst
-  - patchtst_gluonts
-  - timesfm
-  - chronos2
-- dataSize:
-  - 1, 5, 10, 20 (GB)
-- max_concurrent:
-  - 1, 2, 4
+```bash
+python generate_dataset.py \
+  --gbyte 0.01 \
+  --columns 50 \
+  --freq min \
+  --output dataset/synthetic_0p01gb.csv
+```
 
-## 2. What start.sh actually passes to Python
+| Argument | Meaning |
+|---|---|
+| `--gbyte`, `--size_gb` | Target file size in GB. Required. |
+| `--rows` | Fix the row count and infer the number of data columns from `--gbyte`. |
+| `--columns`, `--series`, `--num-series` | Fix the number of data columns and infer rows from `--gbyte`. |
+| `--output_dir`, `--output`, `-o` | Output CSV path or output directory. Required. |
+| `--freq`, `-f` | Timestamp frequency. Choices: `s`, `sec`, `second`, `min`, `h`, `d`. Default: `min`. |
+| `--seed` | Random seed. Default: `42`. |
+| `--noise-scale` | Noise level in normalized value space. Default: `0.03`. |
+| `--chunk-rows` | Rows per write chunk. Default: `10000`. |
 
-The main run block in [start.sh](start.sh) resolves paths like this:
+### Generation Modes
 
-~~~bash
+Use only target size. The script uses 50 data columns and infers rows:
+
+```bash
+python generate_dataset.py \
+  --gbyte 0.01 \
+  --freq min \
+  --output dataset/synthetic_size_only.csv
+```
+
+Fix columns and infer rows:
+
+```bash
+python generate_dataset.py \
+  --gbyte 1 \
+  --columns 862 \
+  --freq min \
+  --output dataset/synthetic_1gb.csv
+```
+
+Fix rows and infer columns:
+
+```bash
+python generate_dataset.py \
+  --gbyte 1 \
+  --rows 300000 \
+  --freq min \
+  --output dataset/synthetic_from_rows.csv
+```
+
+Generate second-level timestamps:
+
+```bash
+python generate_dataset.py \
+  --gbyte 0.01 \
+  --columns 20 \
+  --freq s \
+  --output dataset/synthetic_seconds.csv
+```
+
+Do not set `--rows` and `--columns` together. The script needs one side free
+so it can infer the other side from `--gbyte`.
+
+If `--output` points to a directory instead of a `.csv` file, the script creates
+a generated filename inside that directory.
+
+## 2. Run Model Experiments
+
+Use [run_experiment.py](run_experiment.py) to run one model through Ray Tune.
+The script loads the model class from [experiment_registry.py](experiment_registry.py),
+loads JSON configs, creates a Ray Tune search space, and writes result CSV files.
+
+### Model CLI
+
+```bash
 python run_experiment.py \
-  --model $model \
-  --data /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic_${dataSize}gb.csv \
-  --model_config configs/${model}_experiment/example_model_config.json \
-  --tune_config configs/${model}_experiment/example_tune_config.json \
-  --max_concurrent $max_concurrent \
+  --model dlinear_gluonts \
+  --data dataset/synthetic_0p01gb.csv \
+  --model_config configs/dlinear_gluonts_experiment/example_model_config.json \
+  --tune_config configs/dlinear_gluonts_experiment/example_tune_config.json \
+  --max_concurrent 1 \
+  --num_trials 1 \
+  --output_file results/dlinear_gluonts/quickstart.csv \
   --time \
   --log_sys_usage
-~~~
+```
 
-Important notes:
-- Your config directory must follow this naming rule: configs/<model>_experiment/.
-- max_concurrent from CLI overrides max_concurrent_trials in tune config.
-- If you use alias keys ending with _experiment, set --model_config and --tune_config explicitly.
+| Argument | Meaning |
+|---|---|
+| `--model` | Model key registered in [experiment_registry.py](experiment_registry.py). Required. |
+| `--data` | Path to the input CSV. Required. Relative paths are resolved from the current working directory. |
+| `--model_config` | JSON file for fixed/default model parameters. If omitted, uses `configs/<model>_experiment/example_model_config.json`. |
+| `--tune_config` | JSON file for tune/search-space parameters and Ray resources. If omitted, uses `configs/<model>_experiment/example_tune_config.json`. |
+| `--output_file` | Detailed result CSV path. Parent directories are created when needed. |
+| `--max_concurrent` | Maximum Ray Tune trials allowed to run at the same time. If omitted, defaults to `1`. |
+| `--num_trials` | Total Ray Tune trials to run. If omitted, defaults to `1`. |
+| `--time` | Adds launcher-level timing and summary runtime fields. |
+| `--log_sys_usage` | Enables CPU/GPU/RAM/VRAM monitoring through [utils/patch_util_monitor.py](utils/patch_util_monitor.py). |
+| `--use_shm` | Uses SHM/Ray object-store dataset helpers from [utils/data_shm](utils/data_shm). |
+| `--use_ordered_search` | Uses `OrderByParamSearch` from [../ordered-scheduler/search_alg_order.py](../ordered-scheduler/search_alg_order.py). |
 
-## 3. CLI Argument Meanings (--...)
+### run_experiment.sh Variables
 
-Use double hyphen for long options, for example --data (not -data).
+For repeated local runs, edit [run_experiment.sh](run_experiment.sh). The top of
+the file contains the variables intended for users to change:
 
-| Argument | Meaning | Required | Default behavior |
+```bash
+model="dlinear_gluonts"
+data_path="dataset/synthetic_0p01gb.csv"
+max_concurrent=1
+num_trials=1
+
+USE_SHM=0
+USE_ORDERED_SEARCH=0
+LOG_SYS_USAGE=1
+MEASURE_TIME=1
+```
+
+Then run:
+
+```bash
+bash run_experiment.sh
+```
+
+### SHM Mode
+
+`--use_shm` is useful when many trials would otherwise read and preprocess the
+same dataset repeatedly. The SHM implementation lives in [utils/data_shm](utils/data_shm).
+
+Supported models:
+
+- `dlinear_gluonts`
+- `tide_gluonts`
+- `patchtst_gluonts`
+- `timesfm`
+- `chronos2`
+
+Unsupported models:
+
+- `dlinear`
+- `tide`
+- `patchtst`
+
+If `--use_shm` is used with an unsupported model, the framework exits with a
+clear error instead of silently falling back to normal loading.
+
+To make an unsupported model support SHM mode, implement
+`create_train_function_shm` on the experiment class.
+
+### Ordered Search
+
+`--use_ordered_search` tells Ray Tune to generate all sampled configs first,
+then sort them with `ordered_search` from the tune config.
+
+Source and standalone usage reference:
+
+- [../ordered-scheduler/search_alg_order.py](../ordered-scheduler/search_alg_order.py)
+- [../ordered-scheduler/README.md](../ordered-scheduler/README.md)
+
+Single-key ordering:
+
+```json
+{
+  "ordered_search": {
+    "key_path": "freq",
+    "ascending": false
+  }
+}
+```
+
+Multi-key ordering:
+
+```json
+{
+  "ordered_search": {
+    "key_path": ["freq", "batch_size"],
+    "ascending": [false, true]
+  }
+}
+```
+
+This sorts by `freq` descending first. If two configs have the same `freq`, it
+then sorts by `batch_size` ascending.
+
+Important: ordering controls trial submission order. The current
+`model_experiment` runner submits up to `--max_concurrent` trials at a time.
+
+## 3. Available Models
+
+The registry is defined in [experiment_registry.py](experiment_registry.py).
+
+| Model key | Experiment file | Config directory | SHM |
 |---|---|---|---|
-| --model | Model key to run. Must exist in the parser choices/model map. | Yes | No default. Primary keys: tide, tide_gluonts, dlinear, dlinear_gluonts, patchtst, patchtst_gluonts, timesfm, chronos2. |
-| --data | Path to input dataset file (CSV/NPZ depending on model implementation). Relative paths are resolved from repository root. | Yes | No default. Must point to an existing file. |
-| --model_config | Path to fixed model parameters JSON. | No | If omitted, uses configs/<model>_experiment/example_model_config.json |
-| --tune_config | Path to tune/search-space JSON. | No | If omitted, uses configs/<model>_experiment/example_tune_config.json |
-| --max_concurrent | Max number of concurrent Ray Tune trials. | No | If omitted, uses max_concurrent_trials from tune config (fallback 1) |
-| --num_trials | Total number of trials to run. | No | If omitted, uses num_samples from tune config |
-| --output_file | Path for detailed result CSV. | No | If omitted, results are printed but not saved |
-| --log_sys_usage | Enable system usage metrics collection (perf/* columns) and include perf summary aggregation. | No | False if not provided |
-| --time | Measure total end-to-end experiment runtime in launcher and write total time fields to summary output. | No | False if not provided |
-| --use_shm | Use SHM-backed GluonTS dataset loading with Ray actor caching. | No | False if not provided |
-| --use_ordered_search | Use OrderByParamSearch and read ordered_search from tune config. | No | False if not provided |
+| `dlinear` | [models/dlinear_experiment.py](models/dlinear_experiment.py) | [configs/dlinear_experiment](configs/dlinear_experiment) | No |
+| `tide` | [models/tide_experiment.py](models/tide_experiment.py) | [configs/tide_experiment](configs/tide_experiment) | No |
+| `patchtst` | [models/patchtst_experiment.py](models/patchtst_experiment.py) | [configs/patchtst_experiment](configs/patchtst_experiment) | No |
+| `dlinear_gluonts` | [models/dlinear_gluonts_experiment.py](models/dlinear_gluonts_experiment.py) | [configs/dlinear_gluonts_experiment](configs/dlinear_gluonts_experiment) | Yes |
+| `tide_gluonts` | [models/tide_gluonts_experiment.py](models/tide_gluonts_experiment.py) | [configs/tide_gluonts_experiment](configs/tide_gluonts_experiment) | Yes |
+| `patchtst_gluonts` | [models/patchtst_gluonts_experiment.py](models/patchtst_gluonts_experiment.py) | [configs/patchtst_gluonts_experiment](configs/patchtst_gluonts_experiment) | Yes |
+| `timesfm` | [models/timesfm_experiment.py](models/timesfm_experiment.py) | [configs/timesfm_experiment](configs/timesfm_experiment) | Yes |
+| `chronos2` | [models/chronos2_experiment.py](models/chronos2_experiment.py) | [configs/chronos2_experiment](configs/chronos2_experiment) | Yes |
 
-### How these flags affect output files
+Common helpers:
 
-- --time only:
-  - Adds formatted time output and total experiment time fields in summary.
-  - Excludes perf/* columns from detailed output.
-- --log_sys_usage only:
-  - Keeps performance metrics columns and perf summary metrics.
-- --time and --log_sys_usage together:
-  - Keeps all output columns.
-- Neither flag:
-  - Writes normal results with available fields.
+- [class_experiment.py](class_experiment.py): base experiment flow, config loading, Ray Tune setup, normal/SHM train function selection.
+- [gluonts_experiment.py](gluonts_experiment.py): shared GluonTS experiment helpers.
+- [utils/darts_data.py](utils/darts_data.py): shared Darts data loader.
+- [utils/data_shm](utils/data_shm): SHM datasets, cache actor, and cache-key helpers.
+- [result_summary.py](result_summary.py): detailed result and summary formatting.
 
-## 4. Model keys and where to configure each model
+## 4. Config Files
 
-The active model registry is in [experiment_registry.py](experiment_registry.py).
+Each model uses two JSON files:
 
-| Model key (--model) | Experiment file | Config directory |
-|---|---|---|
-| tide | [models/tide_experiment/tide_experiment.py](models/tide_experiment/tide_experiment.py) | [configs/tide_experiment](configs/tide_experiment) |
-| tide_gluonts | [models/tide_gluonts_experiment/tide_gluonts_experiment.py](models/tide_gluonts_experiment/tide_gluonts_experiment.py) | [configs/tide_gluonts_experiment](configs/tide_gluonts_experiment) |
-| dlinear | [models/dlinear_experiment/dlinear_experiment.py](models/dlinear_experiment/dlinear_experiment.py) | [configs/dlinear_experiment](configs/dlinear_experiment) |
-| dlinear_gluonts | [models/dlinear_gluonts_experiment/dlinear_gluonts_experiment.py](models/dlinear_gluonts_experiment/dlinear_gluonts_experiment.py) | [configs/dlinear_gluonts_experiment](configs/dlinear_gluonts_experiment) |
-| patchtst | [models/patchtst_experiment/patchtst_experiment.py](models/patchtst_experiment/patchtst_experiment.py) | [configs/patchtst_experiment](configs/patchtst_experiment) |
-| patchtst_gluonts | [models/patchtst_gluonts_experiment/patchtst_gluonts_experiment.py](models/patchtst_gluonts_experiment/patchtst_gluonts_experiment.py) | [configs/patchtst_gluonts_experiment](configs/patchtst_gluonts_experiment) |
-| timesfm | [models/timesfm_experiment/timesfm_experiment.py](models/timesfm_experiment/timesfm_experiment.py) | [configs/timesfm_experiment](configs/timesfm_experiment) |
-| chronos2 | [models/chronos2_experiment/chronos2_experiment.py](models/chronos2_experiment/chronos2_experiment.py) | [configs/chronos2_experiment](configs/chronos2_experiment) |
+- `example_model_config.json`: fixed/default model parameters.
+- `example_tune_config.json`: search space, Ray resources, and optional ordered search settings.
 
-Each config directory should contain:
-- example_model_config.json: fixed/default model parameters
-- example_tune_config.json: search space + Ray resource settings
+Values from tune config override model config for each sampled trial. Parameters
+not present in tune config fall back to model config.
 
-Shared helper modules:
-- [utils/darts_data.py](utils/darts_data.py): common Darts loader for DLinear/TiDE.
-- [utils/data_shm](utils/data_shm): SHM/Ray object-store helpers for GluonTS datasets.
-- [result_summary.py](result_summary.py): detailed result and summary formatting helpers.
+### Model Config
 
-GluonTS model files keep their own regular and SHM train loops inside each model file. This makes DLinear, TiDE, and PatchTST easier to edit independently.
+Use model config for values that should exist in every trial:
 
-## 5. How to add or edit tune config
+```json
+{
+  "context_length": 512,
+  "prediction_length": 96,
+  "freq": "min",
+  "max_epochs": 1
+}
+```
 
-Tune parsing logic is implemented in [class_experiment.py](class_experiment.py).
+Some model configs contain model-specific data sampling keys. For example,
+`num_samples` in TimesFM or Chronos-2 model config is a model data/window
+sampling setting. It is not Ray Tune trial count.
 
-Supported tune types:
-- choice
-- uniform
-- loguniform
-- randint
-- grid_search
+### Tune Config
 
-### Example tune config
+Supported search-space types are parsed by [class_experiment.py](class_experiment.py):
 
-~~~json
+- `choice`
+- `uniform`
+- `loguniform`
+- `randint`
+- `grid_search`
+
+Example:
+
+```json
 {
   "lr": {
     "type": "loguniform",
@@ -151,236 +293,66 @@ Supported tune types:
   },
   "batch_size": {
     "type": "choice",
-    "values": [64, 128, 256]
+    "values": [128, 256]
   },
-  "dropout": {
-    "type": "uniform",
-    "min": 0.0,
-    "max": 0.3
+  "freq": {
+    "type": "choice",
+    "values": ["min", "h"]
   },
-  "num_layers": {
-    "type": "randint",
-    "min": 2,
-    "max": 6
+  "ordered_search": {
+    "key_path": ["freq", "batch_size"],
+    "ascending": [false, true]
   },
-  "num_samples": 8,
-  "cpus_per_trial": 4,
+  "cpus_per_trial": 0,
   "gpus_per_trial": 1
 }
-~~~
+```
 
-Reserved keys (not treated as search params):
-- num_samples
-- cpus_per_trial
-- gpus_per_trial
-- max_concurrent_trials
-- ordered_search
+Reserved tune config keys:
 
-Any parameter not present in tune config falls back to model config.
+- `cpus_per_trial`
+- `gpus_per_trial`
+- `ordered_search`
 
-### Ordered search config
+Tune config should stay focused on search-space values, per-trial Ray
+resources, and optional `ordered_search`. Set Ray Tune trial count with
+`run_experiment.py --num_trials`, and set trial concurrency with
+`run_experiment.py --max_concurrent`.
 
-If you run with --use_ordered_search, add an ordered_search block to the tune config:
+## 5. Output Files
 
-~~~json
-{
-  "ordered_search": {
-    "key_path": "batch_size",
-    "ascending": true
-  }
+`--output_file` writes the detailed per-trial CSV. The summary output is written
+next to it by [result_summary.py](result_summary.py).
+
+Runtime fields depend on the flags used:
+
+- `--time`: adds total experiment runtime fields.
+- `--log_sys_usage`: keeps performance metrics such as CPU, RAM, GPU, and VRAM usage.
+- `--time --log_sys_usage`: keeps both runtime and system usage summaries.
+
+## 6. Adding a Model
+
+To add a new model:
+
+1. Add `models/<new_model>_experiment.py`.
+2. Add `configs/<new_model>_experiment/example_model_config.json`.
+3. Add `configs/<new_model>_experiment/example_tune_config.json`.
+4. Register the model in [experiment_registry.py](experiment_registry.py).
+5. Run it with `python run_experiment.py --model <new_model> ...`.
+
+You can also register an exact model path directly instead of following the
+default `models/<name>_experiment.py` naming style. Paths in the registry are
+relative to the `model_experiment` directory:
+
+```python
+MODEL_REGISTRY = {
+    "my_model": ExperimentSpec(
+        "models/custom_folder/my_model_file.py",
+        "MyModelExperiment",
+        "configs/my_model_experiment",
+    ),
 }
-~~~
+```
 
-The key_path must point to a tunable parameter in the generated search space.
-
-For multiple ordering keys, use key_paths and one ascending value per key:
-
-~~~json
-{
-  "ordered_search": {
-    "key_paths": ["freq", "batch_size"],
-    "ascending": [false, true]
-  }
-}
-~~~
-
-This sorts by freq descending first, then by batch_size ascending inside the same freq group. See [../ordered-scheduler/README.md](../ordered-scheduler/README.md) for the standalone scheduler docs.
-
-## 6. How to configure each model correctly
-
-For a given model key M:
-
-1. Set fixed defaults in:
-   - configs/M_experiment/example_model_config.json
-2. Set search space and Ray resources in:
-   - configs/M_experiment/example_tune_config.json
-3. Ensure the experiment code reads values with the pattern:
-   - config.get("param", model_config.get("param", default))
-
-This keeps behavior consistent between fixed and tuned runs.
-
-## 7. How to add a new model end-to-end
-
-1. Add experiment file:
-   - models/<new_model>_experiment/<new_model>_experiment.py
-2. Add config directory:
-   - configs/<new_model>_experiment/example_model_config.json
-   - configs/<new_model>_experiment/example_tune_config.json
-3. Register in [experiment_registry.py](experiment_registry.py):
-   - add key to MODEL_REGISTRY
-   - set file path, class name, and config directory
-4. Use in [start.sh](start.sh):
-   - model="<new_model>"
-
-
-## 8. Dataset generation reference
-
-The current dataset generator is [generate_dataset.py](generate_dataset.py).
-It creates synthetic traffic-style CSV files from scratch and does not require an input traffic file.
-
-## 9. How to use generate_dataset.py
-
-Use [generate_dataset.py](generate_dataset.py) when you want to generate a synthetic traffic-style dataset from scratch without requiring [dataset/traffic/traffic.csv](dataset/traffic/traffic.csv).
-
-This script is useful when:
-- You want to generate by target file size (GB).
-- You want to fix columns and infer rows, or fix rows and infer columns.
-- You still want a traffic-like schema compatible with existing model configs using `date_column = "date"`.
-
-### Output schema
-
-The generated CSV columns follow a traffic-like pattern:
-- First column: `date`
-- Data columns: `0, 1, 2, ..., OT`
-
-Notes:
-- `--columns` (alias: `--series`, `--num-series`) means total number of data columns after `date`.
-- The final data column is always `OT`.
-- Example: `--columns 50` gives columns `date, 0, 1, ..., 48, OT`.
-
-### CLI arguments
-
-| Argument | Meaning | Required | Default |
-|---|---|---|---|
-| --gbyte or --size_gb | Target file size in GB | Yes | None |
-| --rows | Optional fixed rows (columns inferred from size) | No | None |
-| --columns or --series or --num-series | Optional fixed data columns (rows inferred from size) | No | None |
-| --output_dir or --output or -o | Required output CSV path or output directory | Yes | None |
-| --freq or -f | Timestamp frequency | No | min (choices: s, sec, second, min, h, d) |
-| --seed | Random seed | No | 42 |
-| --noise-scale | Noise level for generated values | No | 0.03 |
-| --chunk-rows | Rows per chunk for streaming write | No | 10000 |
-
-### Generation rules
-
-- If you set only `--gbyte`: script uses a fixed default of 50 columns and infers rows.
-- If you set `--gbyte` + `--columns`: script infers rows.
-- If you set `--gbyte` + `--rows`: script infers columns.
-- If you set all three (`--gbyte`, `--rows`, `--columns`): script raises an error.
-
-### Basic usage
-
-If your current directory is [model_experiment](.), run:
-
-~~~bash
-python generate_dataset.py \
-  --gbyte 0.1 \
-  --freq h \
-  --output_dir dataset/traffic/synthetic_traffic_size.csv
-~~~
-
-Fix columns and infer rows to match size:
-
-~~~bash
-python generate_dataset.py \
-  --gbyte 1 \
-  --columns 50 \
-  --freq min \
-  --output_dir /project/lt200238-tsfm/Daveza/dataset/synthetic_traffic_1gb.csv
-~~~
-
-Fix rows and infer columns to match size:
-
-~~~bash
-python generate_dataset.py \
-  --gbyte 1 \
-  --rows 300000 \
-  --freq min \
-  --output_dir dataset/traffic/synthetic_traffic_from_rows.csv
-~~~
-
-Invalid usage example (will error):
-
-~~~bash
-python generate_dataset.py --gbyte 1 --rows 300000 --columns 50
-~~~
-
-### Path tip (avoid nested folders)
-
-If your current working directory is [model_experiment](.), do not prefix output with `model_experiment/` again.
-
-Use:
-- `dataset/traffic/synthetic_traffic.csv`
-
-Instead of:
-- `model_experiment/dataset/traffic/synthetic_traffic.csv`
-
-## 10. Public Dataset Links and Quick Test Runner
-
-Use [run_experiment.sh](run_experiment.sh) as the quick local entry script for checks on public datasets. The old run_experiment_test.sh wrapper is no longer part of the current layout.
-
-### Public dataset links (LSF)
-
-- Source folder: [Hugging Face LSF](https://huggingface.co/datasets/dunzane/time-series-dataset/tree/main/LSF)
-- traffic.csv: [download](https://huggingface.co/datasets/dunzane/time-series-dataset/resolve/main/LSF/traffic/traffic.csv?download=true)
-- electricity.csv: [download](https://huggingface.co/datasets/dunzane/time-series-dataset/resolve/main/LSF/electricity/electricity.csv?download=true)
-- weather.csv: [download](https://huggingface.co/datasets/dunzane/time-series-dataset/resolve/main/LSF/weather/weather.csv?download=true)
-
-### Suggested local paths
-
-Store downloaded files here:
-
-- `dataset/traffic/traffic.csv`
-- `dataset/electricity/electricity.csv`
-- `dataset/weather/weather.csv`
-
-### How to use run_experiment.sh
-
-Open [run_experiment.sh](run_experiment.sh) and set these variables:
-
-- `model` (example: `patchtst`, `dlinear`, `tide`, `patchtst_gluonts`)
-- `data_path` (example: `dataset/traffic/traffic.csv`)
-- `max_concurrent` (example: `1`)
-- `num_trials` (example: `4`)
-
-Then run:
-
-~~~bash
-python run_experiment.sh
-~~~
-
-### Example settings in run_experiment.sh
-
-~~~bash
-model="patchtst"
-data_path="dataset/traffic/traffic.csv"
-max_concurrent=1
-num_trials=4
-~~~
-
-### What this script runs
-
-The script calls [run_experiment.py](run_experiment.py) with:
-
-- selected `--model`
-- selected `--data`
-- `configs/<model>_experiment/example_model_config.json`
-- `configs/<model>_experiment/example_tune_config.json`
-- selected `--num_trials`
-- optional flags already present in the script (`--log_sys_usage`, `--time`)
-
-### Test one by one for the 3 datasets
-
-1. Set `data_path="dataset/traffic/traffic.csv"`, run `python run_experiment.sh`
-2. Set `data_path="dataset/electricity/electricity.csv"`, run again
-3. Set `data_path="dataset/weather/weather.csv"`, run again
+This is useful when a model file must stay in a custom folder or when the model
+key and filename do not match the standard project convention.

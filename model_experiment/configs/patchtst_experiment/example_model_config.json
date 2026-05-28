@@ -10,7 +10,7 @@
     "head_dropout": 0.2,
     "scaling": "std",
     "norm_type": "batchnorm",
-    "n_epochs": 4,
+    "n_epochs": 1,
     "batch_size": 64,
     "lr": 1e-4,
     "date_column": "date"

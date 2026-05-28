@@ -19,10 +19,10 @@ pip install -r requirements.txt
 ```bash
 # Run a model experiment locally
 python model_experiment/run_experiment.py \
-  --model tide \
-  --data /path/to/data.csv \
-  --model_config model_experiment/configs/tide_experiment/example_model_config.json \
-  --tune_config model_experiment/configs/tide_experiment/example_tune_config.json \
+  --model dlinear_gluonts \
+  --data model_experiment/dataset/synthetic_0p01gb.csv \
+  --model_config model_experiment/configs/dlinear_gluonts_experiment/example_model_config.json \
+  --tune_config model_experiment/configs/dlinear_gluonts_experiment/example_tune_config.json \
   --max_concurrent 1 \
   --num_trials 4 \
   --use_shm \
@@ -31,11 +31,7 @@ python model_experiment/run_experiment.py \
 
 # Generate synthetic data from scratch by target size
 python model_experiment/generate_dataset.py \
-  --gbyte 1 --freq min --output synthetic_traffic_1gb.csv
-
-# Submit distributed job to slurm (model experiments)
-#   Edit the model/dataSize/max_concurrent shell vars near the top of start.sh first.
-sbatch model_experiment/start.sh
+  --gbyte 1 --freq min --output synthetic_1gb.csv
 
 # Submit Ray head node job to slurm (root-level demos)
 sbatch slurm/head.sh
@@ -57,18 +53,17 @@ sbatch slurm/head.sh
 **`model_experiment/`** contains the production HPO framework:
 - `run_experiment.py` — CLI entry point; loads models from `experiment_registry.py`, resolves paths, builds the output CSV (per-trial + summary)
 - `class_experiment.py` — `BaseRayTuneExperiment` abstract base class (config loading, search space construction, Tuner creation, system-metrics aggregation, Ray init)
-- `models/<name>_experiment/` — One subclass per model implementing `load_data`, `create_train_function`, `run_experiment`
+- `models/<name>_experiment.py` — One subclass per model implementing `load_data` and `create_train_function`
 - `configs/<name>_experiment/` — Two JSON files per model: `example_model_config.json` (fixed params) + `example_tune_config.json` (search space + Tune settings)
 - `generate_dataset.py` — synthetic traffic-style CSV producer by target size, rows, columns, and timestamp frequency
 - `utils/data_shm/` — SHM/zero-copy dataset stack (see "SHM dataset path" below)
 - `utils/patch_util_monitor.py` — patches Ray's `UtilMonitor` to emit `perf/peak_*` and `perf/active_avg_*` alongside the regular `perf/*` averages
-- `run_experiment.sh` — Python wrapper (`subprocess`-runs `run_experiment.py` with editable model/data/trial settings)
-- `start.sh` — slurm submission script; model / data size / concurrency configured via shell vars at the top
+- `run_experiment.sh` — Bash wrapper that calls `run_experiment.py` with editable model/data/trial settings
 
 ### Data Flow
 
 ```
-start.sh → run_experiment.py
+run_experiment.py
   → ModelExperimentClass.load_model_config() + load_tune_config()
   → build_search_space()              # merges tune_config keys over model_config
   → load_data()                       # per-trial loader, OR (if --use_shm):
@@ -84,13 +79,15 @@ start.sh → run_experiment.py
 
 ### Config System
 
-Tune configs use standard Ray Tune syntax (`loguniform`, `uniform`, `choice`, `randint`) plus reserved keys: `num_samples`, `cpus_per_trial`, `gpus_per_trial`, `max_concurrent_trials`.
+Tune configs use standard Ray Tune syntax (`loguniform`, `uniform`, `choice`, `randint`) plus reserved keys: `cpus_per_trial`, `gpus_per_trial`, and `ordered_search`.
+
+Tune configs describe search parameters, resource hints, and optional ordered-search settings. Ray Tune trial count is set by `run_experiment.py --num_trials`. The `num_samples` values in TimesFM and Chronos-2 model configs are model data-sampling parameters, not Ray Tune trial count.
 
 `build_search_space()` in [class_experiment.py:86-99](model_experiment/class_experiment.py#L86-L99) merges the tune config's search params into the model config dict — tune config keys win.
 
-CLI overrides that take precedence over the tune config:
-- `--max_concurrent` overrides `max_concurrent_trials`
-- `--num_trials` overrides `num_samples`
+CLI runtime control:
+- `--max_concurrent` sets Ray Tune trial concurrency
+- `--num_trials` sets Ray Tune trial count
 
 ### Search algorithm / scheduler
 
@@ -129,17 +126,17 @@ When `--use_shm` is off, each trial uses its model's normal per-trial loader.
 
 ### Adding a New Model
 
-1. Create `model_experiment/models/<name>_experiment/<name>_experiment.py` subclassing `BaseRayTuneExperiment`.
-2. Implement all three abstract methods: `load_data`, `create_train_function` (Ray Tune trainable closure), and `run_experiment` (orchestrates `build_search_space` → `build_tuner` → `tuner.fit` → `aggregate_system_metrics`).
+1. Create `model_experiment/models/<name>_experiment.py` subclassing `BaseRayTuneExperiment`.
+2. Implement the abstract methods: `load_data` and `create_train_function` (Ray Tune trainable closure). Add `create_train_function_shm` only when the model supports SHM mode.
 3. Add config files under `model_experiment/configs/<name>_experiment/`.
 4. Register in `MODEL_REGISTRY` in [experiment_registry.py](model_experiment/experiment_registry.py).
 
 ## slurm / Ray Dashboard
 
-After `sbatch slurm/head.sh` (or `sbatch model_experiment/start.sh`), SSH tunnel to access the Ray dashboard:
+After `sbatch slurm/head.sh`, SSH tunnel to access the Ray dashboard:
 ```bash
 ssh -L 8265:localhost:8265 <cluster-head-node>
 # Then open http://localhost:8265
 ```
 
-`start.sh` currently runs in single-node head-only mode — the `srun launchWorkers.sh` line is commented out. Uncomment it to bring up worker nodes on the rest of the slurm allocation.
+The standalone slurm example uses `slurm/head.sh` and `slurm/launchWorkers.sh`.

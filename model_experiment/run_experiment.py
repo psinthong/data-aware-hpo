@@ -3,6 +3,7 @@ import sys
 import time
 from pathlib import Path
 
+from class_experiment import ShmModeNotSupportedError
 from experiment_registry import MODEL_REGISTRY, load_experiment_class
 
 
@@ -60,17 +61,18 @@ def main():
         "--max_concurrent",
         type=int,
         default=None,
-        help="Maximum number of concurrent trials (overrides config file)"
+        help="Maximum number of concurrent trials. If omitted, runs 1 at a time."
     )
     parser.add_argument(
         "--num_trials",
         type=int,
         default=None,
-        help="Total number of trials to run (overrides num_samples in tune config)"
+        help="Total Ray Tune trials to run. If omitted, runs 1 trial."
     )
     parser.add_argument(
         "--use_shm",
         action="store_true",
+        dest="use_shm",
         help="Use SHM-backed dataset with Ray actor caching (zero-copy)",
     )
     parser.add_argument(
@@ -258,6 +260,9 @@ def main():
         print(f"Experiment completed successfully!")
         print(f"{'='*50}")
         return 0
+    except ShmModeNotSupportedError as e:
+        print(f"\nError: {e}")
+        return 1
     except Exception as e:
         print(f"\nError running experiment: {e}")
         import traceback

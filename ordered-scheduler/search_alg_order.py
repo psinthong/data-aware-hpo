@@ -47,23 +47,23 @@ class OrderByParamSearch(BasicVariantGenerator):
             random_state=random_state,
         )
 
-        self.key_paths = self._normalize_key_paths(key_path)
-        self.ascending = self._normalize_ascending(ascending, len(self.key_paths))
+        self.key_path_parts = self._normalize_key_path(key_path)
+        self.ascending = self._normalize_ascending(ascending, len(self.key_path_parts))
         self._parser = _make_parser()
         self._queue: deque = deque()
         self._counter = 0
 
-    def _normalize_key_paths(self, key_path: Union[str, Sequence[str]]) -> List[List[str]]:
+    def _normalize_key_path(self, key_path: Union[str, Sequence[str]]) -> List[List[str]]:
         if isinstance(key_path, str):
-            key_paths = [key_path]
+            paths = [key_path]
         else:
-            key_paths = list(key_path)
+            paths = list(key_path)
 
-        if not key_paths:
+        if not paths:
             raise ValueError("key_path must contain at least one parameter path")
 
         normalized = []
-        for path in key_paths:
+        for path in paths:
             if not isinstance(path, str) or not path.strip():
                 raise ValueError(f"Invalid key_path entry: {path!r}")
             normalized.append(path.split("."))
@@ -155,7 +155,7 @@ class OrderByParamSearch(BasicVariantGenerator):
         )
 
     def add_configurations(self, experiments) -> None:
-        """Generate, sort, and queue all trials based on key_path(s).
+        """Generate, sort, and queue all trials based on key_path.
 
         Args:
             experiments: Experiment configurations to process
@@ -178,7 +178,7 @@ class OrderByParamSearch(BasicVariantGenerator):
                     cfg = spec_variant.get("config", {})
                     sort_values = tuple(
                         self._get_by_path(cfg, path, default=None)
-                        for path in self.key_paths
+                        for path in self.key_path_parts
                     )
                     all_candidates.append((sort_values, resolved_vars, spec_variant))
 

@@ -11,13 +11,17 @@ from ray import tune
 from ray.tune.schedulers import FIFOScheduler
 
 
+class ShmModeNotSupportedError(RuntimeError):
+    """Raised when SHM mode is requested for a model without SHM support."""
+
+
 class BaseRayTuneExperiment(ABC):
 
     _TUNE_RESERVED_KEYS = {
         "num_samples",
+        "num_trials",
         "cpus_per_trial",
         "gpus_per_trial",
-        "max_concurrent_trials",
         "ordered_search",
     }
     _RESULT_COLUMNS_TO_REMOVE = [
@@ -61,6 +65,21 @@ class BaseRayTuneExperiment(ABC):
 
         with open(config_path, 'r') as f:
             self.tune_config = json.load(f)
+
+        forbidden_runtime_keys = {
+            "num_samples",
+            "num_trials",
+            "max_concurrent_trials",
+        }
+        present_forbidden_keys = sorted(
+            key for key in forbidden_runtime_keys if key in self.tune_config
+        )
+        if present_forbidden_keys:
+            keys = ", ".join(present_forbidden_keys)
+            raise ValueError(
+                f"Tune config must not define runtime control keys: {keys}. "
+                "Runtime controls are handled by run_experiment.py."
+            )
 
         print(f"[{self.name}] Loaded tune config from: {config_path}")
         self._log_config_summary("Tune config", self.tune_config)
@@ -106,12 +125,12 @@ class BaseRayTuneExperiment(ABC):
         num_samples = (
             num_trials
             if num_trials is not None
-            else self.tune_config.get("num_samples", 1)
+            else 1
         )
         max_concurrent_trials = (
             max_concurrent
             if max_concurrent is not None
-            else self.tune_config.get("max_concurrent_trials", 1)
+            else 1
         )
         return {
             "num_samples": num_samples,
@@ -148,7 +167,7 @@ class BaseRayTuneExperiment(ABC):
         if not isinstance(settings, dict):
             raise ValueError("'ordered_search' in tune config must be an object.")
 
-        key_path = settings.get("key_paths", settings.get("key_path"))
+        key_path = settings.get("key_path")
         if isinstance(key_path, str):
             if not key_path.strip():
                 raise ValueError("'ordered_search.key_path' must be a non-empty string.")
@@ -157,18 +176,17 @@ class BaseRayTuneExperiment(ABC):
                 isinstance(path, str) and path.strip() for path in key_path
             ):
                 raise ValueError(
-                    "'ordered_search.key_paths' must be a non-empty list of strings."
+                    "'ordered_search.key_path' must be a non-empty string or list of strings."
                 )
         else:
             raise ValueError(
-                "ordered_search requires 'key_path' as a string or "
-                "'key_paths' as a list of strings."
+                "ordered_search requires 'key_path' as a string or list of strings."
             )
 
         if "max_concurrent" in settings:
             print(
                 f"[{self.name}] Ignoring ordered_search.max_concurrent; "
-                "use --max_concurrent or max_concurrent_trials instead."
+                "trial concurrency is controlled by the experiment runner."
             )
 
         ascending = settings.get("ascending", True)
@@ -312,13 +330,23 @@ class BaseRayTuneExperiment(ABC):
         **kwargs,
     ) -> callable:
         if use_shm:
-            create_shm_train_function = getattr(self, "create_train_function_shm", None)
-            if create_shm_train_function is not None:
-                print(f"[{self.name}] Using SHM-backed dataset with actor caching")
-                return create_shm_train_function(data_path, **kwargs)
-            print(f"[{self.name}] --use_shm is not implemented; using normal CSV loading")
+            create_shm_train_function = self._get_shm_train_function_factory()
+            print(f"[{self.name}] Using SHM-backed dataset with actor caching")
+            return create_shm_train_function(data_path, **kwargs)
 
         return self.create_train_function(data_path, **kwargs)
+
+    def _get_shm_train_function_factory(self) -> callable:
+        create_shm_train_function = getattr(self, "create_train_function_shm", None)
+        if callable(create_shm_train_function):
+            return create_shm_train_function
+
+        raise ShmModeNotSupportedError(
+            f"{self.name} does not implement SHM mode. "
+            "--use_shm was requested, but this experiment class has no "
+            "create_train_function_shm(data_path, **kwargs) function. "
+            "Run without --use_shm, or add create_train_function_shm() for this model."
+        )
 
     def _collect_tune_results(self, result_grid: Any, log_sys_usage: bool) -> Dict[str, Any]:
         self.results_df = self.cleanup_results_dataframe(result_grid.get_dataframe())
@@ -350,6 +378,8 @@ class BaseRayTuneExperiment(ABC):
             max_concurrent=max_concurrent,
             num_trials=num_trials,
         )
+        if use_shm:
+            self._get_shm_train_function_factory()
 
         self.init_ray()
 

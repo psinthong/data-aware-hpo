@@ -14,54 +14,64 @@ class ExperimentSpec:
 
 MODEL_REGISTRY = {
     "tide": ExperimentSpec(
-        "models/tide_experiment/tide_experiment.py",
+        "models/tide_experiment.py",
         "TiDEExperiment",
         "configs/tide_experiment",
     ),
     "tide_gluonts": ExperimentSpec(
-        "models/tide_gluonts_experiment/tide_gluonts_experiment.py",
+        "models/tide_gluonts_experiment.py",
         "TiDEGluontsExperiment",
         "configs/tide_gluonts_experiment",
     ),
     "dlinear": ExperimentSpec(
-        "models/dlinear_experiment/dlinear_experiment.py",
+        "models/dlinear_experiment.py",
         "DLinearExperiment",
         "configs/dlinear_experiment",
     ),
     "dlinear_gluonts": ExperimentSpec(
-        "models/dlinear_gluonts_experiment/dlinear_gluonts_experiment.py",
+        "models/dlinear_gluonts_experiment.py",
         "DLinearGluontsExperiment",
         "configs/dlinear_gluonts_experiment",
     ),
     "patchtst": ExperimentSpec(
-        "models/patchtst_experiment/patchtst_experiment.py",
+        "models/patchtst_experiment.py",
         "PatchTSTExperiment",
         "configs/patchtst_experiment",
     ),
     "patchtst_gluonts": ExperimentSpec(
-        "models/patchtst_gluonts_experiment/patchtst_gluonts_experiment.py",
+        "models/patchtst_gluonts_experiment.py",
         "PatchTSTGluontsExperiment",
         "configs/patchtst_gluonts_experiment",
     ),
     "timesfm": ExperimentSpec(
-        "models/timesfm_experiment/timesfm_experiment.py",
+        "models/timesfm_experiment.py",
         "TimesFMExperiment",
         "configs/timesfm_experiment",
     ),
     "chronos2": ExperimentSpec(
-        "models/chronos2_experiment/chronos2_experiment.py",
+        "models/chronos2_experiment.py",
         "Chronos2Experiment",
         "configs/chronos2_experiment",
     ),
 }
 
 
-def load_experiment_class(file_path: str, class_name: str) -> Type:
-    parent_dir = Path(file_path).parent.parent.parent
-    if str(parent_dir) not in sys.path:
-        sys.path.insert(0, str(parent_dir))
+def _find_model_experiment_dir(file_path: Path) -> Path:
+    for directory in [file_path.parent, *file_path.parents]:
+        if (directory / "class_experiment.py").exists():
+            return directory
+    raise ImportError(
+        f"Unable to locate model_experiment package root for {file_path}"
+    )
 
-    spec = importlib.util.spec_from_file_location("experiment_module", file_path)
+
+def load_experiment_class(file_path: str, class_name: str) -> Type:
+    module_path = Path(file_path).resolve()
+    experiment_dir = _find_model_experiment_dir(module_path)
+    if str(experiment_dir) not in sys.path:
+        sys.path.insert(0, str(experiment_dir))
+
+    spec = importlib.util.spec_from_file_location("experiment_module", module_path)
     if spec is None or spec.loader is None:
         raise ImportError(f"Unable to load experiment module from {file_path}")
 

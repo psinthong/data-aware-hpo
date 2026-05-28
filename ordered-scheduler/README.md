@@ -96,7 +96,7 @@ Multiple keys:
 ```json
 {
   "ordered_search": {
-    "key_paths": ["freq", "batch_size"],
+    "key_path": ["freq", "batch_size"],
     "ascending": [false, true]
   }
 }
@@ -106,8 +106,8 @@ Then run:
 
 ```bash
 python model_experiment/run_experiment.py \
-  --model patchtst_gluonts \
-  --data /path/to/data.csv \
+  --model dlinear_gluonts \
+  --data model_experiment/dataset/synthetic_0p01gb.csv \
   --use_ordered_search
 ```
 
