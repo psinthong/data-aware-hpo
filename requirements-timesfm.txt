@@ -1,0 +1,27 @@
+# TimesFM 2.5 environment
+#
+# Use this file in a dedicated Python 3.11 environment. Do not install
+# chronos-forecasting or granite-tsfm into the same environment: those packages
+# currently require transformers<5, while TimesFM 2.5 needs transformers 5.x.
+
+# Core experiment runtime
+ray==2.52.1
+numpy==2.1.3
+pandas==2.3.3
+pyarrow==22.0.0
+scikit-learn==1.7.2
+scipy==1.15.3
+psutil==7.1.3
+GPUtil==1.4.0
+pydantic==2.13.4
+gluonts==0.16.2
+
+# TimesFM / Hugging Face stack
+torch==2.10.0
+torchvision==0.25.0
+transformers==5.9.0
+huggingface-hub>=1.5,<2
+datasets==4.6.1
+accelerate==1.12.0
+peft==0.18.1
+safetensors==0.7.0

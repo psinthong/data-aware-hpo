@@ -35,13 +35,13 @@ def _import_timesfm_model_class():
     except ImportError as e:
         raise ImportError(
             "transformers is required for TimesFM. "
-            "Install with: pip install 'transformers>=4.55'"
+            "Install the TimesFM environment with requirements-timesfm.txt."
         ) from e
     cls = getattr(mod, "TimesFm2_5ModelForPrediction", None)
     if cls is None:
         raise ImportError(
             "transformers.TimesFm2_5ModelForPrediction not found — "
-            "upgrade to transformers>=4.55"
+            "use the TimesFM environment with transformers==5.9.0"
         )
     return cls
 
@@ -69,6 +69,7 @@ class TimesFMExperiment(BaseRayTuneExperiment):
 
     def load_data(self, data_path: str, **kwargs) -> Any:
         print(f"[{self.name}] Loading data from: {data_path}")
+        config = kwargs.pop("config", {})
         context_len = int(kwargs.pop(
             "context_len", self.model_config.get("context_len", 512)
         ))
@@ -79,7 +80,7 @@ class TimesFMExperiment(BaseRayTuneExperiment):
             "num_samples", self.model_config.get("num_samples", 5000)
         ))
         seed = int(kwargs.pop("seed", self.model_config.get("seed", 42)))
-        loader_kwargs = self._build_dataset_loader_kwargs({}, **kwargs)
+        loader_kwargs = self._build_dataset_loader_kwargs(config, **kwargs)
         self._dataset = load_csv_to_timesfm_regular(
             data_path,
             context_len=context_len,
@@ -174,6 +175,7 @@ class TimesFMExperiment(BaseRayTuneExperiment):
                 load_start = time.perf_counter()
                 dataset = self.load_data(
                     data_path,
+                    config=config,
                     context_len=context_len,
                     horizon_len=horizon_len,
                     num_samples=num_samples_data,

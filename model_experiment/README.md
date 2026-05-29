@@ -13,6 +13,13 @@ cd model_experiment
 The environment setup is documented in the repository-level
 [README.md](../README.md).
 
+TimesFM 2.5 is the exception: run it from a dedicated `ray_timesfm`
+environment installed with [../requirements-timesfm.txt](../requirements-timesfm.txt).
+It needs `transformers==5.9.0`, while `chronos-forecasting` and
+`granite-tsfm` currently require `transformers<5`.
+This environment includes `gluonts` only because TimesFM reuses the shared
+`utils/data_shm` preprocessing helpers.
+
 ## 1. Generate Datasets
 
 Use [generate_dataset.py](generate_dataset.py) to create synthetic
@@ -237,6 +244,10 @@ The registry is defined in [experiment_registry.py](experiment_registry.py).
 | `timesfm` | [models/timesfm_experiment.py](models/timesfm_experiment.py) | [configs/timesfm_experiment](configs/timesfm_experiment) | Yes |
 | `chronos2` | [models/chronos2_experiment.py](models/chronos2_experiment.py) | [configs/chronos2_experiment](configs/chronos2_experiment) | Yes |
 
+`timesfm` should be run from `ray_timesfm`. Installing
+`chronos-forecasting` or `granite-tsfm` into that environment can downgrade
+`transformers` below 5.x and remove `TimesFm2_5ModelForPrediction`.
+
 Common helpers:
 
 - [class_experiment.py](class_experiment.py): base experiment flow, config loading, Ray Tune setup, normal/SHM train function selection.
@@ -263,7 +274,6 @@ Use model config for values that should exist in every trial:
 {
   "context_length": 512,
   "prediction_length": 96,
-  "freq": "min",
   "max_epochs": 1
 }
 ```

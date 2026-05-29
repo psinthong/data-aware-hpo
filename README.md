@@ -19,6 +19,28 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
+TimesFM 2.5 needs a separate environment because it requires
+`transformers==5.9.0`, while `chronos-forecasting` and `granite-tsfm` currently
+require `transformers<5`.
+The TimesFM environment still installs `gluonts` because the shared
+`utils/data_shm` preprocessing helpers are reused by TimesFM.
+
+```bash
+conda create -n ray_timesfm python=3.11 -y
+conda activate ray_timesfm
+python -m pip install --upgrade pip
+pip install -r requirements-timesfm.txt
+```
+
+Check the TimesFM dependency:
+
+```bash
+python - <<'PY'
+from transformers import TimesFm2_5ModelForPrediction
+print(TimesFm2_5ModelForPrediction)
+PY
+```
+
 Check that the CLI starts:
 
 ```bash
@@ -93,6 +115,8 @@ patchtst_gluonts
 timesfm
 chronos2
 ```
+
+Use `ray_timesfm` for `timesfm`. Use `ray_stable` for the other models.
 
 Each model has:
 

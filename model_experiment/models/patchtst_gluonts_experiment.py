@@ -52,7 +52,8 @@ class PatchTSTGluontsExperiment(BaseRayTuneExperiment):
 
     def load_data(self, data_path: str, **kwargs) -> Any:
         print(f"[{self.name}] Loading data from: {data_path}")
-        loader_kwargs = self._build_dataset_loader_kwargs({}, **kwargs)
+        config = kwargs.pop("config", {})
+        loader_kwargs = self._build_dataset_loader_kwargs(config, **kwargs)
         self._dataset = load_csv_to_regular(data_path, **loader_kwargs)
         self._num_variates = len(self._dataset)
         print(f"[{self.name}] Created GluonTS dataset with {self._num_variates} variates")
@@ -164,6 +165,7 @@ class PatchTSTGluontsExperiment(BaseRayTuneExperiment):
                 load_start = time.perf_counter()
                 dataset = self.load_data(
                     data_path,
+                    config=config,
                     freq=self.cfg(config, "freq", "min"),
                     **kwargs,
                 )
