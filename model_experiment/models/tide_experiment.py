@@ -66,7 +66,7 @@ class TiDEExperiment(BaseRayTuneExperiment):
                     collected_metrics["actual_input_chunk_length"] = input_chunk_length
 
                     pl_trainer_kwargs = {
-                        "accelerator": "cpu",
+                        "accelerator": "auto",
                         "enable_progress_bar": False,
                         "enable_model_summary": False,
                         "logger": False,

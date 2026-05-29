@@ -17,7 +17,7 @@
     },
     "freq": {
         "type": "choice",
-        "values": ["min", "h", "d"]
+        "values": ["min", "h"]
     },
     "ordered_search": {
         "key_path": "freq",

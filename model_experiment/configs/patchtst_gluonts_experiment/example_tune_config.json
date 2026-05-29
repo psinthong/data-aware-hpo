@@ -29,6 +29,13 @@
             256
         ]
     },
+    "freq": {
+        "type": "choice",
+        "values": [
+            "min",
+            "h"
+        ]
+    },
     "ordered_search": {
         "key_path": "freq",
         "ascending": false

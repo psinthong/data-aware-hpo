@@ -16,6 +16,13 @@
             1024
         ]
     },
+    "freq": {
+        "type": "choice",
+        "values": [
+            "min",
+            "h"
+        ]
+    },
     "context_length": {
         "type": "choice",
         "values": [

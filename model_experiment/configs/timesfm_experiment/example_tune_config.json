@@ -15,6 +15,13 @@
         "key_path": "freq",
         "ascending": false
     },
+    "freq": {
+        "type": "choice",
+        "values": [
+            "min",
+            "h"
+        ]
+    },
     "cpus_per_trial": 0,
     "gpus_per_trial": 1
 }
