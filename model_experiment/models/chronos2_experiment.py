@@ -4,7 +4,7 @@ Uses pipeline.fit() API from chronos-forecasting >= 2.2
 Reference: chronos-2-quickstart.ipynb (Fine-Tuning section)
 """
 import math
-import os
+from pathlib import Path
 import shutil
 import tempfile
 import time
@@ -73,22 +73,21 @@ class Chronos2Experiment(BaseRayTuneExperiment):
         return train_inputs
 
     def _resolve_model_path(self, model_id: str) -> str:
-        """Resolve model_id to local path or HuggingFace hub ID.
+        """Resolve model_id to an absolute local path or a Hugging Face hub ID."""
+        model_path = Path(model_id).expanduser()
+        if model_path.is_absolute():
+            return str(model_path)
 
-        Priority:
-        1. Relative path ("./chronos-2") → absolute from this file's dir
-        2. Folder name ("chronos-2") → look in same dir as this file
-        3. HuggingFace hub ID ("amazon/chronos-2") → use as-is
-        """
-        if model_id.startswith("./") or model_id.startswith("../"):
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            return os.path.join(current_dir, model_id.lstrip("./"))
+        project_root = Path(__file__).resolve().parent.parent
+        candidates = [
+            project_root / model_path,
+            Path.cwd() / model_path,
+            Path(__file__).resolve().parent / model_path,
+        ]
 
-        if not model_id.startswith("/") and "/" not in model_id:
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            local_path = os.path.join(current_dir, model_id)
-            if os.path.exists(local_path):
-                return local_path
+        for candidate in candidates:
+            if candidate.exists():
+                return str(candidate.resolve())
 
         return model_id
 

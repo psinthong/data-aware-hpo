@@ -10,6 +10,7 @@ across trials by a DataCacheActor.
 """
 
 import importlib
+from pathlib import Path
 import time
 import warnings
 from typing import Any, Dict
@@ -64,6 +65,25 @@ class TimesFMExperiment(BaseRayTuneExperiment):
         super().__init__(name="TimesFM")
         self._dataset = None
         self._cache_actor = None
+
+    def _resolve_model_path(self, model_id: str) -> str:
+        """Resolve model_id to an absolute local path or a Hugging Face hub ID."""
+        model_path = Path(model_id).expanduser()
+        if model_path.is_absolute():
+            return str(model_path)
+
+        project_root = Path(__file__).resolve().parent.parent
+        candidates = [
+            project_root / model_path,
+            Path.cwd() / model_path,
+            Path(__file__).resolve().parent / model_path,
+        ]
+
+        for candidate in candidates:
+            if candidate.exists():
+                return str(candidate.resolve())
+
+        return model_id
 
     # ---- Data loading (regular path) ----
 
@@ -303,6 +323,7 @@ class TimesFMExperiment(BaseRayTuneExperiment):
             "model_id",
             model_config.get("model_id", "google/timesfm-2.5-200m-transformers"),
         )
+        model_id = self._resolve_model_path(model_id)
         batch_size = int(config.get("batch_size", model_config.get("batch_size", 64)))
         num_epochs = int(config.get("num_epochs", model_config.get("num_epochs", 3)))
         lr = float(config.get("lr", model_config.get("lr", 1e-4)))

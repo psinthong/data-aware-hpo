@@ -182,5 +182,3 @@ cython_debug/
 run_model_gpu/
 run_model_gpu-limit/
 temp/
-chronos-2
-dataset/
