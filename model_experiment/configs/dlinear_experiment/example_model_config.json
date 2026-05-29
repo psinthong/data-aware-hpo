@@ -13,5 +13,5 @@
   "use_covariates": true,
   "robust_scale": true,
   "clip_value": 10,
-  "num_batches": 30
+  "num_batches": 0
 }
