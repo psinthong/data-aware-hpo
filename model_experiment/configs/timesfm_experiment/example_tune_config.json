@@ -1,0 +1,27 @@
+{
+    "lr": {
+        "type": "choice",
+        "values": [1e-5, 1e-4, 1e-3]
+    },
+    "lora_r": {
+        "type": "choice",
+        "values": [4, 8, 16]
+    },
+    "batch_size": {
+        "type": "choice",
+        "values": [32, 64, 128]
+    },
+    "ordered_search": {
+        "key_path": "freq",
+        "ascending": false
+    },
+    "freq": {
+        "type": "choice",
+        "values": [
+            "min",
+            "h"
+        ]
+    },
+    "cpus_per_trial": 0,
+    "gpus_per_trial": 1
+}

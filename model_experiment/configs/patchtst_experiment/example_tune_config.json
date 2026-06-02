@@ -1,0 +1,16 @@
+{
+    "lr": {
+        "type": "choice",
+        "values": [1e-4]
+    },
+    "batch_size": {
+        "type": "choice",
+        "values": [96,128,256]
+    },
+    "context_length": {
+        "type": "choice",
+        "values": [96,128,256]
+    },
+    "cpus_per_trial": 0,
+    "gpus_per_trial": 1
+}

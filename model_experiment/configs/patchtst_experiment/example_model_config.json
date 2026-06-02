@@ -1,0 +1,17 @@
+{
+    "context_length": 96,
+    "prediction_length": 96,
+    "patch_length": 16,
+    "d_model": 128,
+    "num_attention_heads": 4,
+    "num_hidden_layers": 3,
+    "ffn_dim": 256,
+    "dropout": 0.2,
+    "head_dropout": 0.2,
+    "scaling": "std",
+    "norm_type": "batchnorm",
+    "n_epochs": 1,
+    "batch_size": 64,
+    "lr": 1e-4,
+    "date_column": "date"
+}

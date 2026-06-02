@@ -176,3 +176,9 @@ cython_debug/
 .vscode
 
 .DS_Store
+
+.claude
+
+run_model_gpu/
+run_model_gpu-limit/
+temp/

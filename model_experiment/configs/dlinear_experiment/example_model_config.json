@@ -1,0 +1,17 @@
+{
+  "freq": "min",
+  "input_chunk_length": 96,
+  "output_chunk_length": 96,
+  "shared_weights": false,
+  "kernel_size": 25,
+  "const_init": true,
+  "n_epochs": 1,
+  "batch_size": 128,
+  "lr": 0.001,
+  "random_state": 42,
+  "date_column": "date",
+  "use_covariates": true,
+  "robust_scale": true,
+  "clip_value": 10,
+  "num_batches": 0
+}

@@ -1,0 +1,19 @@
+{
+    "model_id": "google/timesfm-2.5-200m-transformers",
+    "context_len": 512,
+    "horizon_len": 96,
+    "num_samples": 200,
+    "num_epochs": 1,
+    "batch_size": 64,
+    "lr": 1e-4,
+    "lora_r": 4,
+    "lora_alpha": 8,
+    "lora_dropout": 0.05,
+    "target_modules": "all-linear",
+    "seed": 42,
+    "date_column": "date",
+    "freq": "h",
+    "normalize": false,
+    "fill_nan": true,
+    "apply_resample": true
+}

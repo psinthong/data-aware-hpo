@@ -1,0 +1,28 @@
+{
+    "lr": {
+        "type": "choice",
+        "values": [1e-4, 1e-3, 1e-2]
+    },
+    "batch_size": {
+        "type": "choice",
+        "values": [64, 128, 256]
+    },
+    "input_chunk_length": {
+        "type": "choice",
+        "values": [96, 192, 336]
+    },
+    "kernel_size": {
+        "type": "choice",
+        "values": [13, 25, 51]
+    },
+    "freq": {
+        "type": "choice",
+        "values": ["min", "h"]
+    },
+    "ordered_search": {
+        "key_path": "freq",
+        "ascending": false
+    },
+    "cpus_per_trial": 0,
+    "gpus_per_trial": 1
+}
