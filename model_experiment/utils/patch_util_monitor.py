@@ -29,6 +29,9 @@ def _get_data_with_peak(self):
             continue
 
         values = np.asarray(v, dtype=float)
+        if _is_gpu_metric(k):
+            # Ray stores GPUtil GPU and VRAM utilization as fractions.
+            values = values * 100.0
 
         result[k] = float(np.mean(values))
         result[f"peak_{k}"] = float(np.max(values))
