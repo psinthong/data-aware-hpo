@@ -3,7 +3,9 @@ Chronos-2 Ray Tune Experiment
 Uses pipeline.fit() API from chronos-forecasting >= 2.2
 Reference: chronos-2-quickstart.ipynb (Fine-Tuning section)
 """
+from contextlib import contextmanager
 import math
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -33,6 +35,40 @@ except ImportError as e:
         "Chronos-2 dependencies are missing. Install with: "
         "pip install 'chronos-forecasting>=2.2'"
     ) from e
+
+
+DISTRIBUTED_ENV_KEYS = (
+    "MASTER_ADDR",
+    "MASTER_PORT",
+    "RANK",
+    "LOCAL_RANK",
+    "WORLD_SIZE",
+    "LOCAL_WORLD_SIZE",
+    "GROUP_RANK",
+    "ROLE_RANK",
+    "ROLE_WORLD_SIZE",
+    "TORCHELASTIC_RUN_ID",
+    "SLURM_PROCID",
+    "SLURM_LOCALID",
+    "SLURM_NODEID",
+    "SLURM_NTASKS",
+)
+
+
+@contextmanager
+def _single_process_training_env():
+    old_values = {key: os.environ.get(key) for key in DISTRIBUTED_ENV_KEYS}
+    for key in DISTRIBUTED_ENV_KEYS:
+        os.environ.pop(key, None)
+
+    try:
+        yield
+    finally:
+        for key, value in old_values.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 class Chronos2Experiment(BaseRayTuneExperiment):
@@ -214,18 +250,19 @@ class Chronos2Experiment(BaseRayTuneExperiment):
             tmpdir = tempfile.mkdtemp(prefix="chronos2_")
             try:
                 train_start = time.perf_counter()
-                finetuned_pipeline = pipeline.fit(
-                    inputs=train_inputs,
-                    prediction_length=prediction_length,
-                    num_steps=num_steps,
-                    learning_rate=lr,
-                    batch_size=batch_size,
-                    finetune_mode=finetune_mode,
-                    logging_steps=logging_steps,
-                    context_length=context_length,
-                    min_past=min_past,
-                    output_dir=tmpdir,
-                )
+                with _single_process_training_env():
+                    finetuned_pipeline = pipeline.fit(
+                        inputs=train_inputs,
+                        prediction_length=prediction_length,
+                        num_steps=num_steps,
+                        learning_rate=lr,
+                        batch_size=batch_size,
+                        finetune_mode=finetune_mode,
+                        logging_steps=logging_steps,
+                        context_length=context_length,
+                        min_past=min_past,
+                        output_dir=tmpdir,
+                    )
                 collected_metrics["train_model_time_s"] = time.perf_counter() - train_start
             finally:
                 shutil.rmtree(tmpdir, ignore_errors=True)
@@ -241,7 +278,7 @@ class Chronos2Experiment(BaseRayTuneExperiment):
                 collected_metrics["train_model_time_s"] = time.perf_counter() - train_start
             collected_metrics["failed"] = 1
             collected_metrics["error_type"] = type(exc).__name__
-            collected_metrics["error"] = str(exc)[:500]
+            collected_metrics["error"] = str(exc)[:4000]
 
     def create_train_function(self, data_path: str, **kwargs) -> callable:
 
