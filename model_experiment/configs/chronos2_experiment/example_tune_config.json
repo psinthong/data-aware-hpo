@@ -5,7 +5,7 @@
     },
     "batch_size": {
         "type": "choice",
-        "values": [256, 512, 1024]
+        "values": [128, 256, 512]
     },
     "context_length": {
         "type": "choice",

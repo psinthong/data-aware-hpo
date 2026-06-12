@@ -9,7 +9,7 @@
     },
     "batch_size": {
         "type": "choice",
-        "values": [32, 64, 128]
+        "values": [128, 258, 512]
     },
     "ordered_search": {
         "key_path": "freq",

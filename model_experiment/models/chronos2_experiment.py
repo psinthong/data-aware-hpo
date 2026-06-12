@@ -48,10 +48,27 @@ DISTRIBUTED_ENV_KEYS = (
     "ROLE_RANK",
     "ROLE_WORLD_SIZE",
     "TORCHELASTIC_RUN_ID",
+    "NODE_RANK",
     "SLURM_PROCID",
     "SLURM_LOCALID",
     "SLURM_NODEID",
     "SLURM_NTASKS",
+    "SLURM_NTASKS_PER_NODE",
+    "SLURM_JOB_NUM_NODES",
+    "SLURM_NNODES",
+    "SLURM_TASKS_PER_NODE",
+    "PMI_RANK",
+    "PMI_SIZE",
+    "PMI_LOCAL_RANK",
+    "PMI_LOCAL_SIZE",
+    "OMPI_COMM_WORLD_RANK",
+    "OMPI_COMM_WORLD_SIZE",
+    "OMPI_COMM_WORLD_LOCAL_RANK",
+    "OMPI_COMM_WORLD_LOCAL_SIZE",
+    "MV2_COMM_WORLD_RANK",
+    "MV2_COMM_WORLD_SIZE",
+    "MV2_COMM_WORLD_LOCAL_RANK",
+    "MV2_COMM_WORLD_LOCAL_SIZE",
 )
 
 
@@ -238,19 +255,19 @@ class Chronos2Experiment(BaseRayTuneExperiment):
 
         train_start = None
         try:
-            pipeline: Chronos2Pipeline = BaseChronosPipeline.from_pretrained(
-                model_id, device_map=device_map
-            )
+            with _single_process_training_env():
+                pipeline: Chronos2Pipeline = BaseChronosPipeline.from_pretrained(
+                    model_id, device_map=device_map
+                )
 
-            total_params = sum(p.numel() for p in pipeline.model.parameters())
-            collected_metrics["model_parameters"] = total_params
-            collected_metrics["num_steps"] = num_steps
-            collected_metrics["finetune_mode"] = finetune_mode
+                total_params = sum(p.numel() for p in pipeline.model.parameters())
+                collected_metrics["model_parameters"] = total_params
+                collected_metrics["num_steps"] = num_steps
+                collected_metrics["finetune_mode"] = finetune_mode
 
-            tmpdir = tempfile.mkdtemp(prefix="chronos2_")
-            try:
-                train_start = time.perf_counter()
-                with _single_process_training_env():
+                tmpdir = tempfile.mkdtemp(prefix="chronos2_")
+                try:
+                    train_start = time.perf_counter()
                     finetuned_pipeline = pipeline.fit(
                         inputs=train_inputs,
                         prediction_length=prediction_length,
@@ -263,15 +280,15 @@ class Chronos2Experiment(BaseRayTuneExperiment):
                         min_past=min_past,
                         output_dir=tmpdir,
                     )
-                collected_metrics["train_model_time_s"] = time.perf_counter() - train_start
-            finally:
-                shutil.rmtree(tmpdir, ignore_errors=True)
+                    collected_metrics["train_model_time_s"] = time.perf_counter() - train_start
+                finally:
+                    shutil.rmtree(tmpdir, ignore_errors=True)
 
-            if finetune_mode == "lora":
-                trainable_params = sum(
-                    p.numel() for p in finetuned_pipeline.model.parameters() if p.requires_grad
-                )
-                collected_metrics["trainable_parameters"] = trainable_params
+                if finetune_mode == "lora":
+                    trainable_params = sum(
+                        p.numel() for p in finetuned_pipeline.model.parameters() if p.requires_grad
+                    )
+                    collected_metrics["trainable_parameters"] = trainable_params
 
         except Exception as exc:
             if "train_model_time_s" not in collected_metrics and train_start is not None:
