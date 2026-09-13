@@ -142,6 +142,7 @@ python run_experiment.py \
 | `--log_sys_usage` | Enables CPU/GPU/RAM/VRAM monitoring through [utils/patch_util_monitor.py](utils/patch_util_monitor.py). |
 | `--use_shm` | Uses SHM/Ray object-store dataset helpers from [utils/data_shm](utils/data_shm). |
 | `--use_ordered_search` | Uses `OrderByParamSearch` from [../ordered-scheduler/search_alg_order.py](../ordered-scheduler/search_alg_order.py). |
+| `--seed` | Seeds both which trial configs get drawn and each trial's training RNG (`config["train_seed"]`, read by every model). Two runs sharing a seed draw the same configs and, for a shared config, train from the same weight init/dropout/shuffle draws -- e.g. lets a baseline run and a `--use_shm` run be compared directly. Omit for unseeded behavior. |
 
 ### run_experiment.sh Variables
 
@@ -251,7 +252,6 @@ The registry is defined in [experiment_registry.py](experiment_registry.py).
 Common helpers:
 
 - [class_experiment.py](class_experiment.py): base experiment flow, config loading, Ray Tune setup, normal/SHM train function selection.
-- [gluonts_experiment.py](gluonts_experiment.py): shared GluonTS experiment helpers.
 - [utils/darts_data.py](utils/darts_data.py): shared Darts data loader.
 - [utils/data_shm](utils/data_shm): SHM datasets, cache actor, and cache-key helpers.
 - [result_summary.py](result_summary.py): detailed result and summary formatting.
@@ -339,6 +339,14 @@ Runtime fields depend on the flags used:
 - `--time`: adds total experiment runtime fields.
 - `--log_sys_usage`: keeps performance metrics such as CPU, RAM, GPU, and VRAM usage.
 - `--time --log_sys_usage`: keeps both runtime and system usage summaries.
+
+Every model also reports a `final_loss` column (training loss, not a
+forecast-accuracy metric) when training succeeds: GluonTS models report the
+best epoch-level `train_loss` from PyTorch Lightning's checkpoint callback,
+Chronos-2 the last logged HuggingFace `Trainer` step loss, TimesFM the last
+training-batch loss. Not comparable across models -- only within one
+model's own runs, e.g. to check a baseline and `--use_shm` run (same
+`--seed`) pick the same best trial.
 
 ## 6. Adding a Model
 

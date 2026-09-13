@@ -85,10 +85,13 @@ def main():
         type=int,
         default=None,
         help=(
-            "Seed the Ray Tune trial generator. Applies to BOTH the ordered and "
-            "unordered search algorithms, so two runs sharing a seed draw the same "
-            "multiset of trial configurations and differ only in dispatch order. "
-            "Omit for Ray Tune's default unseeded behaviour."
+            "Seed the Ray Tune trial generator AND each trial's training RNG "
+            "(torch/numpy/random, via config['train_seed']). Two runs sharing a "
+            "seed draw the same multiset of trial configs (ordered or unordered) "
+            "and, for a shared config, train from the same weight init/dropout/"
+            "shuffle draws -- e.g. a baseline vs. --use_shm run become "
+            "comparable instead of differing on unrelated randomness. Omit for "
+            "Ray Tune's default unseeded behaviour."
         ),
     )
     

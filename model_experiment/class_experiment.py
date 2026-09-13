@@ -265,7 +265,15 @@ class BaseRayTuneExperiment(ABC):
                 _node_ip_address=head_node,
             )
         else:
-            ray.init()
+            # include_dashboard=False: this codebase reads results from the
+            # output CSVs, never the dashboard UI, and ray.init()'s default
+            # dashboard startup can crash on an environment where Ray's
+            # dashboard module's own (optional, unrelated) telemetry import
+            # is broken -- taking the whole init down with it. Observed on
+            # gluonts-env: `ImportError: cannot import name 'metrics' from
+            # 'opentelemetry'` inside ray/dashboard/modules/aggregator, which
+            # then leaves the raylet never registering.
+            ray.init(include_dashboard=False)
 
     def aggregate_system_metrics(self, result_grid: Any, log_sys_usage: bool) -> Dict[str, Any]:
         if not log_sys_usage:
