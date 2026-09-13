@@ -19,7 +19,7 @@
         "type": "choice",
         "values": [
             "min",
-            "h"
+            "5min"
         ]
     },
     "cpus_per_trial": 0,

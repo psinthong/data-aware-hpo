@@ -148,6 +148,15 @@ class PatchTSTGluontsExperiment(BaseRayTuneExperiment):
                 p.numel() for p in prediction_net.parameters()
             )
 
+    def _add_final_loss_metric(self, metrics: Dict[str, Any], train_output: Any) -> None:
+        # train_model()'s PL ModelCheckpoint callback already monitors
+        # "train_loss" (gluonts/torch/model/estimator.py) and tracks its best
+        # value across training -- just reading it out, not computing anything new.
+        ckpt_cb = getattr(train_output.trainer, "checkpoint_callback", None)
+        score = getattr(ckpt_cb, "best_model_score", None) if ckpt_cb else None
+        if score is not None:
+            metrics["final_loss"] = float(score)
+
     def create_train_function(self, data_path: str, **kwargs) -> callable:
         _import_patchtst_estimator()
         model_config = self.model_config
@@ -183,8 +192,12 @@ class PatchTSTGluontsExperiment(BaseRayTuneExperiment):
                 train_start = None
                 try:
                     RegularGluonTSDataset.patch_estimator_transforms(estimator)
+                    train_seed = config.get("train_seed")
+                    if train_seed is not None:
+                        import pytorch_lightning as pl
+                        pl.seed_everything(train_seed, workers=True)
                     train_start = time.perf_counter()
-                    predictor = estimator.train(
+                    train_output = estimator.train_model(
                         dataset,
                         cache_data=True,
                         shuffle_buffer_length=config.get(
@@ -192,10 +205,12 @@ class PatchTSTGluontsExperiment(BaseRayTuneExperiment):
                             model_config.get("shuffle_buffer_length", 1024),
                         ),
                     )
+                    predictor = train_output.predictor
                     collected_metrics["train_model_time_s"] = (
                         time.perf_counter() - train_start
                     )
                     self._add_model_parameter_metrics(collected_metrics, predictor)
+                    self._add_final_loss_metric(collected_metrics, train_output)
                 except Exception as exc:
                     if train_start is not None:
                         collected_metrics["train_model_time_s"] = (
@@ -260,8 +275,12 @@ class PatchTSTGluontsExperiment(BaseRayTuneExperiment):
                 train_start = None
                 try:
                     ShmGluonTSDataset.patch_estimator_transforms(estimator)
+                    train_seed = config.get("train_seed")
+                    if train_seed is not None:
+                        import pytorch_lightning as pl
+                        pl.seed_everything(train_seed, workers=True)
                     train_start = time.perf_counter()
-                    predictor = estimator.train(
+                    train_output = estimator.train_model(
                         dataset,
                         cache_data=True,
                         shuffle_buffer_length=config.get(
@@ -269,10 +288,12 @@ class PatchTSTGluontsExperiment(BaseRayTuneExperiment):
                             model_config.get("shuffle_buffer_length", 1024),
                         ),
                     )
+                    predictor = train_output.predictor
                     collected_metrics["train_model_time_s"] = (
                         time.perf_counter() - train_start
                     )
                     self._add_model_parameter_metrics(collected_metrics, predictor)
+                    self._add_final_loss_metric(collected_metrics, train_output)
                 except Exception as exc:
                     if train_start is not None:
                         collected_metrics["train_model_time_s"] = (

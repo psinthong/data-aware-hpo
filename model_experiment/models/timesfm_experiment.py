@@ -28,6 +28,7 @@ from utils.data_shm.timesfm_dataset import (
     load_csv_to_timesfm_shm,
 )
 from utils.patch_util_monitor import patch_util_monitor
+from utils.seeding import seed_everything
 
 
 def _import_timesfm_model_class():
@@ -337,6 +338,11 @@ class TimesFMExperiment(BaseRayTuneExperiment):
         target_modules = config.get(
             "target_modules", model_config.get("target_modules", "all-linear")
         )
+
+        # Before LoRA adapter init and DataLoader construction (both consume
+        # RNG state) so the same drawn config is comparable between arms
+        # instead of diverging on unrelated random weight init/shuffle order.
+        seed_everything(config.get("train_seed"))
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
 

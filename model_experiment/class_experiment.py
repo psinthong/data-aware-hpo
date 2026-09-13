@@ -155,9 +155,26 @@ class BaseRayTuneExperiment(ABC):
 
         return OrderByParamSearch
 
-    def build_search_alg(self, use_ordered_search: bool = False):
+    def build_search_alg(self, use_ordered_search: bool = False, seed: int = None):
+        """Build the trial-generating search algorithm.
+
+        When ``seed`` is given, BOTH the ordered and unordered arms are seeded
+        with it. Ray Tune's default (unseeded) generator is only used when
+        ``seed`` is None, preserving the previous behaviour.
+
+        Seeding both arms with the same value makes them draw the *same
+        multiset* of trial configurations, differing only in dispatch order.
+        That is what turns an ordered-vs-unordered comparison into a
+        controlled experiment: any wall-clock difference is attributable to
+        ordering rather than to having drawn different hyperparameters.
+        """
         if not use_ordered_search:
-            return None
+            if seed is None:
+                return None
+            from ray.tune.search.basic_variant import BasicVariantGenerator
+
+            print(f"[{self.name}] Using seeded BasicVariantGenerator (seed={seed})")
+            return BasicVariantGenerator(random_state=seed)
 
         settings = self.tune_config.get("ordered_search")
         if settings is None:
@@ -193,12 +210,15 @@ class BaseRayTuneExperiment(ABC):
         if not isinstance(ascending, (bool, list)):
             raise ValueError("'ordered_search.ascending' must be a bool or list of bools.")
         constant_grid_search = bool(settings.get("constant_grid_search", False))
-        random_state = settings.get("random_state", None)
+        # An explicit --seed wins over any random_state in the tune config, so
+        # that both arms of a paired run are guaranteed to share one seed.
+        random_state = seed if seed is not None else settings.get("random_state", None)
 
         OrderByParamSearch = self._load_order_by_param_search()
         print(
             f"[{self.name}] Using OrderByParamSearch "
-            f"key_path={key_path} ascending={ascending} max_concurrent=0"
+            f"key_path={key_path} ascending={ascending} max_concurrent=0 "
+            f"random_state={random_state}"
         )
         return OrderByParamSearch(
             key_path=key_path,
@@ -371,6 +391,7 @@ class BaseRayTuneExperiment(ABC):
         num_trials: int = None,
         use_shm: bool = False,
         use_ordered_search: bool = False,
+        seed: int = None,
         **kwargs,
     ) -> Dict[str, Any]:
         search_space = self.build_search_space()
@@ -393,13 +414,24 @@ class BaseRayTuneExperiment(ABC):
             tune_settings["cpus_per_trial"],
             tune_settings["gpus_per_trial"],
         )
-        search_alg = self.build_search_alg(use_ordered_search=use_ordered_search)
+        search_alg = self.build_search_alg(
+            use_ordered_search=use_ordered_search, seed=seed
+        )
         tuner = self.build_tuner(
             train_fn=train_fn,
             resources=resources,
             num_samples=tune_settings["num_samples"],
             max_concurrent_trials=tune_settings["max_concurrent_trials"],
-            param_space={**search_space, "log_sys_usage": log_sys_usage},
+            # "train_seed" (not "seed" -- timesfm_experiment.py already reads
+            # config["seed"] for an unrelated dataset-windowing seed that
+            # defaults to 42) reaches every trial's config so a model's
+            # train_fn can seed torch/numpy/random before training. This is
+            # separate from `seed` above, which only controls which configs
+            # Ray Tune draws -- without this, two trials sharing the same
+            # drawn config (baseline vs SHM) still diverge on unrelated
+            # random weight init / dropout / batch-shuffle draws.
+            param_space={**search_space, "log_sys_usage": log_sys_usage,
+                         "train_seed": seed},
             search_alg=search_alg,
         )
 

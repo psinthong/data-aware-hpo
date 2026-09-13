@@ -80,6 +80,17 @@ def main():
         action="store_true",
         help="Run trials with OrderByParamSearch using ordered_search in tune config",
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help=(
+            "Seed the Ray Tune trial generator. Applies to BOTH the ordered and "
+            "unordered search algorithms, so two runs sharing a seed draw the same "
+            "multiset of trial configurations and differ only in dispatch order. "
+            "Omit for Ray Tune's default unseeded behaviour."
+        ),
+    )
     
     args = parser.parse_args()
 
@@ -194,6 +205,7 @@ def main():
             num_trials=args.num_trials,
             use_shm=args.use_shm,
             use_ordered_search=args.use_ordered_search,
+            seed=args.seed,
         )
         
         # Only calculate total time if --time flag is set

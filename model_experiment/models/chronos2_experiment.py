@@ -36,6 +36,33 @@ except ImportError as e:
         "pip install 'chronos-forecasting>=2.2'"
     ) from e
 
+from transformers.trainer_callback import TrainerCallback
+
+
+class _LastLossCallback(TrainerCallback):
+    """Captures the last logged training loss from pipeline.fit()'s internal
+    HF Trainer. fit() discards the Trainer (and its log_history) before
+    returning, but already forwards a `callbacks` list straight into the
+    Trainer constructor, so this reads the loss out without touching the
+    chronos-forecasting package."""
+
+    def __init__(self):
+        self.last_loss = None
+
+    def on_log(self, args, state, control, logs=None, **kwargs):
+        # HF Trainer logs per-step running loss under "loss" during training,
+        # then a final summary under "train_loss" when train() completes.
+        # A trial whose computed num_steps is smaller than logging_steps
+        # (observed in a 1-trial smoke test: num_steps=1 < logging_steps=100)
+        # never fires a per-step "loss" log at all -- only the final
+        # "train_loss" summary -- so both keys must be checked.
+        if not logs:
+            return
+        if "train_loss" in logs:
+            self.last_loss = logs["train_loss"]
+        elif "loss" in logs:
+            self.last_loss = logs["loss"]
+
 
 DISTRIBUTED_ENV_KEYS = (
     "MASTER_ADDR",
@@ -266,6 +293,15 @@ class Chronos2Experiment(BaseRayTuneExperiment):
                 collected_metrics["finetune_mode"] = finetune_mode
 
                 tmpdir = tempfile.mkdtemp(prefix="chronos2_")
+                loss_cb = _LastLossCallback()
+                # pipeline.fit() forwards **extra_trainer_kwargs straight into
+                # TrainingArguments, which otherwise defaults seed=42
+                # regardless of this experiment's --seed (HF's Trainer calls
+                # set_seed(args.seed) internally) -- passing it explicitly
+                # makes baseline/SHM comparable for the same drawn config
+                # instead of both silently landing on the same fixed 42.
+                train_seed = config.get("train_seed")
+                extra_fit_kwargs = {"seed": train_seed} if train_seed is not None else {}
                 try:
                     train_start = time.perf_counter()
                     finetuned_pipeline = pipeline.fit(
@@ -279,8 +315,12 @@ class Chronos2Experiment(BaseRayTuneExperiment):
                         context_length=context_length,
                         min_past=min_past,
                         output_dir=tmpdir,
+                        callbacks=[loss_cb],
+                        **extra_fit_kwargs,
                     )
                     collected_metrics["train_model_time_s"] = time.perf_counter() - train_start
+                    if loss_cb.last_loss is not None:
+                        collected_metrics["final_loss"] = float(loss_cb.last_loss)
                 finally:
                     shutil.rmtree(tmpdir, ignore_errors=True)
 

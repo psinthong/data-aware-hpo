@@ -11,6 +11,12 @@ orjson==3.11.7
 tensorboardX==2.6.4
 filelock==3.20.0
 
+# Ray's CLI (`ray start`/`ray status`) deepcopies click Command objects,
+# which breaks on click >= 8.2's sentinel defaults with
+# "ValueError: <object ...> is not a valid Sentinel". Ray declares only
+# click>=7.0, so pip otherwise resolves to a version that breaks it.
+click>=8.0,<8.2
+
 # PyTorch training stack
 torch==2.4.0
 torchvision==0.19.0
