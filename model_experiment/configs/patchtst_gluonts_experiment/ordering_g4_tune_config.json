@@ -1,0 +1,47 @@
+{
+    "lr": {
+        "type": "choice",
+        "values": [
+            1e-06,
+            1e-05,
+            0.0001,
+            0.001
+        ]
+    },
+    "batch_size": {
+        "type": "choice",
+        "values": [
+            128,
+            256
+        ]
+    },
+    "context_length": {
+        "type": "choice",
+        "values": [
+            512,
+            1024
+        ]
+    },
+    "patch_len": {
+        "type": "choice",
+        "values": [
+            128,
+            256
+        ]
+    },
+    "freq": {
+        "type": "choice",
+        "values": [
+            "min",
+            "2min",
+            "5min",
+            "15min"
+        ]
+    },
+    "ordered_search": {
+        "key_path": "freq",
+        "ascending": false
+    },
+    "cpus_per_trial": 0,
+    "gpus_per_trial": 1
+}

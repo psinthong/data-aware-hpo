@@ -182,3 +182,29 @@ cython_debug/
 run_model_gpu/
 run_model_gpu-limit/
 temp/
+
+# Experiment result data and raw job logs (large, regenerable by re-running
+# the pipelines under model_experiment/experiments/ against the datasets on
+# LANTA -- not source, shouldn't live in git history).
+results-*/
+log/
+model_experiment/experiments/*/logs/
+model_experiment/experiments/*/*/logs/
+docs/figures/out/
+
+# Ad hoc spreadsheet backups made before an in-place edit.
+*.xlsx.bak-*
+
+# Live, human-maintained job-approval gates (see each's own header comment)
+# -- a git snapshot goes stale the moment a new job is approved on LANTA,
+# and isn't needed to reproduce results (EXPERIMENTS.tsv is the catalogue
+# that matters for that; this only records a point-in-time approval state).
+**/APPROVED.txt
+
+# The blanket `.claude` rule above (for this project's own local settings)
+# would otherwise also swallow the restricted PoC agent's *deliberate*
+# permission allow/deny list -- that's real config, not local state, and a
+# parent-directory exclusion blocks a plain file-level negation, so the
+# directory itself must be un-ignored too.
+!model_experiment/experiments/**/.claude/
+!model_experiment/experiments/**/.claude/settings.json
