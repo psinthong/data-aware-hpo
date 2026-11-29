@@ -1,4 +1,5 @@
 import importlib
+import os
 import time
 import warnings
 from typing import Any, Dict
@@ -14,6 +15,7 @@ from utils.data_shm.gluonts_dataset import (
     ShmGluonTSDataset,
     load_csv_to_regular,
     load_csv_to_shm,
+    put_time_features,
 )
 from utils.patch_util_monitor import patch_util_monitor
 
@@ -87,10 +89,21 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
             ),
         }
 
-    def _get_or_create_cache_actor(self):
+    def _get_or_create_cache_actor(self, shard_key=None):
+        # DATA_CACHE_SHARD_BY_KEY (opt-in, main_study only): one actor per
+        # distinct key instead of one shared actor, so concurrent requests
+        # queue behind N actors instead of 1.
+        name = self.CACHE_ACTOR_NAME
+        if shard_key and os.environ.get("DATA_CACHE_SHARD_BY_KEY"):
+            name = f"{name}_{shard_key}"
         actor = DataCacheActor.options(
-            name=self.CACHE_ACTOR_NAME,
+            name=name,
             get_if_exists=True,
+            # Without this, an actor created from inside a trial (as this one
+            # now is, for sharding) inherits the trial's own placement group
+            # -- which only reserves GPU -- and creation fails with "cannot
+            # fit into any bundles" since the actor also needs a CPU.
+            scheduling_strategy="DEFAULT",
         ).remote()
         self._cache_actor = actor
         return actor
@@ -104,6 +117,30 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
             apply_resample=loader_kwargs["apply_resample"],
             date_column=loader_kwargs["date_column"],
         )
+
+    def _get_shared_time_features(self, cache_actor, dataset_key: str, estimator, refs):
+        """TiDE's (num_features, T) time-feature array, built once per cached dataset.
+
+        All series share one start and length, so one array serves every
+        series and every trial (see SharedTimeFeatures). Cached in the
+        dataset's own slot via get_or_attach. Returns ((array, start), cache_hit).
+        """
+        from gluonts.transform import AddTimeFeatures
+
+        atf = next(
+            t for t in estimator.create_transformation().transformations
+            if isinstance(t, AddTimeFeatures)
+        )
+        names = ",".join(f.__name__ for f in atf.date_features)
+        reply = ray.get(
+            cache_actor.get_or_attach.remote(
+                dataset_key,
+                f"tide_time_features[{names}]",
+                put_time_features,
+                {"add_time_features": atf, "start": refs.starts[0], "n_timesteps": refs.n_timesteps},
+            )
+        )
+        return (ray.get(reply["value"]), refs.starts[0]), reply["cache_hit"]
 
     def _build_trainer_kwargs(self, config: Dict[str, Any]) -> Dict[str, Any]:
         precision = 32 if self.cfg(config, "f32_precision", True) else 16
@@ -223,9 +260,12 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
         return train_fn
 
     def create_train_function_shm(self, data_path: str, **kwargs) -> callable:
+        # Create the shared (unsharded) actor here, in the driver: an actor first
+        # created inside a trial is owned by that trial's worker and dies with it,
+        # dropping the cache, so later trials would silently re-parse the CSV.
+        self._get_or_create_cache_actor()
         _import_tide_estimator()
         model_config = self.model_config
-        cache_actor = self._get_or_create_cache_actor()
 
         def train_fn(config):
             _prepare_tide_runtime()
@@ -239,6 +279,7 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
 
                 loader_kwargs = self._build_dataset_loader_kwargs(config, **kwargs)
                 dataset_key = self._build_shm_dataset_key(data_path, loader_kwargs)
+                cache_actor = self._get_or_create_cache_actor(dataset_key)
                 load_start = time.perf_counter()
                 entry = ray.get(
                     cache_actor.get_or_load_shm.remote(
@@ -269,7 +310,16 @@ class TiDEGluontsExperiment(BaseRayTuneExperiment):
 
                 train_start = None
                 try:
-                    ShmGluonTSDataset.patch_estimator_transforms(estimator)
+                    # Part of data prep, so it counts toward load time.
+                    feat_start = time.perf_counter()
+                    shared_time_features, feat_hit = self._get_shared_time_features(
+                        cache_actor, dataset_key, estimator, entry["shm_refs"]
+                    )
+                    collected_metrics["load_dataset_time_s"] += time.perf_counter() - feat_start
+                    collected_metrics["time_features_cache_hit"] = int(bool(feat_hit))
+                    ShmGluonTSDataset.patch_estimator_transforms(
+                        estimator, shared_time_features=shared_time_features
+                    )
                     train_seed = config.get("train_seed")
                     if train_seed is not None:
                         import pytorch_lightning as pl

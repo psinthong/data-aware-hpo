@@ -1,8 +1,8 @@
-"""Aggregate the 10 GB main-study cells into the PROGRESS-REPORT.md format.
+"""Aggregate main-study cells: baseline vs. SHM per model.
 
-Walks results-main10gb/<model>/{baseline,shm}.csv (each written by
+Walks <root>/<model>/{baseline,shm}.csv (each written by
 run_experiment.py, one row per trial, plus a companion summary_<arm>.csv).
-Prints the same shape as sections 1-3's tables: runtime % saved, RAM %
+Prints runtime % saved, RAM %
 saved, GPU % improved, with OOM handled explicitly rather than as a missing
 row.
 """

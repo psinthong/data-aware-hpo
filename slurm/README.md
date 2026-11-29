@@ -94,7 +94,7 @@ sbatch head.sh
 `head.sh` prints an SSH tunnel command in the slurm output:
 
 ```bash
-ssh -L 8265:<head-node-hostname>:8265 $USER@lanta.nstda.or.th
+ssh -L 8265:<head-node-hostname>:8265 $USER@<login-node>
 ```
 
 After opening the tunnel, view the dashboard at:

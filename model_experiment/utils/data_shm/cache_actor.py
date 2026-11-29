@@ -62,6 +62,10 @@ class DataCacheActor:
         # OrderedDict gives LRU ordering for free; it behaves exactly like the
         # previous plain dict when max_entries is None.
         self._entries: "OrderedDict[str, CacheEntry]" = OrderedDict()
+        # dataset_key -> {name: value}: arrays derived from a cached dataset
+        # (see get_or_attach). They share the dataset's slot, so they never
+        # count against capacity and are evicted together with it.
+        self._extras: Dict[str, Dict[str, Any]] = {}
         self._max_entries = (
             max_entries if max_entries is not None else _max_entries_from_env()
         )
@@ -89,6 +93,7 @@ class DataCacheActor:
             return
         while len(self._entries) > self._max_entries:
             key, _ = self._entries.popitem(last=False)
+            self._extras.pop(key, None)
             self._evictions += 1
             print(f"[DataCache] Evicted LRU key={key} "
                   f"(capacity={self._max_entries}, evictions={self._evictions})")
@@ -160,15 +165,45 @@ class DataCacheActor:
             cache_load_time_s=cache_load_time_s,
         )
 
+    def get_or_attach(
+        self,
+        dataset_key: str,
+        name: str,
+        builder_fn,
+        builder_kwargs: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Build once and cache a value derived from an already-cached dataset.
+
+        `builder_fn(**builder_kwargs)` runs only on the first request for
+        (dataset_key, name); later requests get the same value back. Typical
+        use is an ObjectRef to an array every trial would otherwise rebuild
+        privately (e.g. TiDE's time features). Stored in the dataset's own
+        slot rather than under a new key, so a bounded cache's eviction
+        behavior is unchanged.
+        """
+        if dataset_key not in self._entries:
+            raise KeyError(f"no cached dataset for key={dataset_key}; load it first")
+        self._touch(dataset_key)
+        extras = self._extras.setdefault(dataset_key, {})
+        if name in extras:
+            return {"value": extras[name], "cache_hit": True, "build_time_s": 0.0}
+        start = time.perf_counter()
+        extras[name] = builder_fn(**builder_kwargs)
+        build_time_s = time.perf_counter() - start
+        print(f"[DataCache] Attached {name} to key={dataset_key} ({build_time_s:.3f}s)")
+        return {"value": extras[name], "cache_hit": False, "build_time_s": build_time_s}
+
     def clear_entry(self, dataset_key: str) -> bool:
         if dataset_key not in self._entries:
             return False
         del self._entries[dataset_key]
+        self._extras.pop(dataset_key, None)
         print(f"[DataCache] Cleared key={dataset_key}")
         return True
 
     def clear(self) -> None:
         self._entries.clear()
+        self._extras.clear()
         print("[DataCache] Cleared all cached entries")
 
     def keys(self):

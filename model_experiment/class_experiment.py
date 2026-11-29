@@ -244,6 +244,14 @@ class BaseRayTuneExperiment(ABC):
             "max_concurrent_trials": max_concurrent_trials,
         }
         if search_alg is not None:
+            # Tune enforces max_concurrent_trials only for Searcher subclasses;
+            # for a BasicVariantGenerator (the seeded path, OrderByParamSearch)
+            # it logs a warning and ignores it, so trials fill every free GPU.
+            # That generator has its own limit -- set it here.
+            from ray.tune.search.basic_variant import BasicVariantGenerator
+
+            if isinstance(search_alg, BasicVariantGenerator) and max_concurrent_trials:
+                search_alg.max_concurrent = max_concurrent_trials
             tune_config_kwargs["search_alg"] = search_alg
 
         return tune.Tuner(

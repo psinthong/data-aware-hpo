@@ -182,10 +182,21 @@ class Chronos2Experiment(BaseRayTuneExperiment):
 
         return max_steps
 
-    def _get_or_create_cache_actor(self):
+    def _get_or_create_cache_actor(self, shard_key=None):
+        # DATA_CACHE_SHARD_BY_KEY (opt-in, main_study only): one actor per
+        # distinct key instead of one shared actor, so concurrent requests
+        # queue behind N actors instead of 1.
+        name = self.CACHE_ACTOR_NAME
+        if shard_key and os.environ.get("DATA_CACHE_SHARD_BY_KEY"):
+            name = f"{name}_{shard_key}"
         actor = DataCacheActor.options(
-            name=self.CACHE_ACTOR_NAME,
+            name=name,
             get_if_exists=True,
+            # Without this, an actor created from inside a trial (as this one
+            # now is, for sharding) inherits the trial's own placement group
+            # -- which only reserves GPU -- and creation fails with "cannot
+            # fit into any bundles" since the actor also needs a CPU.
+            scheduling_strategy="DEFAULT",
         ).remote()
         self._cache_actor = actor
         return actor
@@ -363,8 +374,10 @@ class Chronos2Experiment(BaseRayTuneExperiment):
         return train_fn
 
     def create_train_function_shm(self, data_path: str, **kwargs) -> callable:
-        cache_actor = self._get_or_create_cache_actor()
-
+        # Create the shared (unsharded) actor here, in the driver: an actor first
+        # created inside a trial is owned by that trial's worker and dies with it,
+        # dropping the cache, so later trials would silently re-parse the CSV.
+        self._get_or_create_cache_actor()
         def train_fn(config):
             warnings.filterwarnings("ignore", category=DeprecationWarning)
 
@@ -375,6 +388,7 @@ class Chronos2Experiment(BaseRayTuneExperiment):
             try:
                 loader_kwargs = self._build_shm_loader_kwargs(data_path, config, **kwargs)
                 dataset_key = self._build_shm_dataset_key(data_path, loader_kwargs)
+                cache_actor = self._get_or_create_cache_actor(dataset_key)
 
                 load_start = time.perf_counter()
                 entry = ray.get(

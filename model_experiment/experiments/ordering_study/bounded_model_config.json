@@ -1,0 +1,12 @@
+{
+    "freq": "min",
+    "prediction_length": 96,
+    "context_length": 192,
+    "patch_len": 16,
+    "scaling": "std",
+    "max_epochs": 1,
+    "num_batches_per_epoch": 2500,
+    "date_column": "date",
+    "shuffle_buffer_length": 1024,
+    "f32_precision": true
+}

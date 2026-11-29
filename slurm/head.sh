@@ -4,7 +4,6 @@
 #SBATCH --ntasks-per-node=1		        # Specify number of tasks per node
 #SBATCH --gpus=5                        # Specify number of gpus per node
 #SBATCH -t 00:10:00                    # Specify maximum time limit (hour: minute: second)
-#SBATCH -A xxxxxx                     # Specify project name
 #SBATCH -J RayTune                      # Specify job name
 
 
@@ -29,7 +28,7 @@ echo -e "
 
     Copy/Paste the following command into your local terminal
     --------------------------------------------------------------------
-    ssh -L 8265:$head_node:8265 $USER@lanta.nstda.or.th
+    ssh -L 8265:$head_node:8265 $USER@<login-node>
     --------------------------------------------------------------------
     "
 

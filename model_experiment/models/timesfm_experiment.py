@@ -10,6 +10,7 @@ across trials by a DataCacheActor.
 """
 
 import importlib
+import os
 from pathlib import Path
 import time
 import warnings
@@ -117,6 +118,20 @@ class TimesFMExperiment(BaseRayTuneExperiment):
         )
         return self._dataset
 
+    def _num_steps(self, config: Dict[str, Any]):
+        value = config.get("num_steps", self.model_config.get("num_steps"))
+        return None if value is None else int(value)
+
+    def _num_samples(self, config: Dict[str, Any]) -> int:
+        """Training-window budget. With `num_steps` set, sized to exactly
+        num_steps batches (trained for 1 epoch), so every trial runs the same
+        number of optimizer steps whatever its tuned batch_size -- like the
+        GluonTS models' fixed num_batches_per_epoch."""
+        num_steps = self._num_steps(config)
+        if num_steps is not None:
+            return num_steps * int(config.get("batch_size", self.model_config.get("batch_size", 64)))
+        return int(config.get("num_samples", self.model_config.get("num_samples", 5000)))
+
     # ---- SHM mode helpers ----
 
     def _build_dataset_loader_kwargs(self, config: Dict[str, Any], **kwargs) -> Dict[str, Any]:
@@ -140,10 +155,21 @@ class TimesFMExperiment(BaseRayTuneExperiment):
             ),
         }
 
-    def _get_or_create_cache_actor(self):
+    def _get_or_create_cache_actor(self, shard_key=None):
+        # DATA_CACHE_SHARD_BY_KEY (opt-in, main_study only): one actor per
+        # distinct key instead of one shared actor, so concurrent requests
+        # queue behind N actors instead of 1.
+        name = self.CACHE_ACTOR_NAME
+        if shard_key and os.environ.get("DATA_CACHE_SHARD_BY_KEY"):
+            name = f"{name}_{shard_key}"
         actor = DataCacheActor.options(
-            name=self.CACHE_ACTOR_NAME,
+            name=name,
             get_if_exists=True,
+            # Without this, an actor created from inside a trial (as this one
+            # now is, for sharding) inherits the trial's own placement group
+            # -- which only reserves GPU -- and creation fails with "cannot
+            # fit into any bundles" since the actor also needs a CPU.
+            scheduling_strategy="DEFAULT",
         ).remote()
         self._cache_actor = actor
         return actor
@@ -188,9 +214,7 @@ class TimesFMExperiment(BaseRayTuneExperiment):
                 horizon_len = int(
                     config.get("horizon_len", model_config.get("horizon_len", 96))
                 )
-                num_samples_data = int(
-                    config.get("num_samples", model_config.get("num_samples", 5000))
-                )
+                num_samples_data = self._num_samples(config)
                 seed = int(config.get("seed", model_config.get("seed", 42)))
 
                 load_start = time.perf_counter()
@@ -226,8 +250,11 @@ class TimesFMExperiment(BaseRayTuneExperiment):
         return train_fn
 
     def create_train_function_shm(self, data_path: str, **kwargs) -> callable:
+        # Create the shared (unsharded) actor here, in the driver: an actor first
+        # created inside a trial is owned by that trial's worker and dies with it,
+        # dropping the cache, so later trials would silently re-parse the CSV.
+        self._get_or_create_cache_actor()
         model_config = self.model_config
-        cache_actor = self._get_or_create_cache_actor()
 
         _import_timesfm_model_class()
         _import_peft()
@@ -250,13 +277,12 @@ class TimesFMExperiment(BaseRayTuneExperiment):
                 horizon_len = int(
                     config.get("horizon_len", model_config.get("horizon_len", 96))
                 )
-                num_samples_data = int(
-                    config.get("num_samples", model_config.get("num_samples", 5000))
-                )
+                num_samples_data = self._num_samples(config)
                 seed = int(config.get("seed", model_config.get("seed", 42)))
 
                 loader_kwargs = self._build_shm_loader_kwargs(config, **kwargs)
                 dataset_key = self._build_shm_dataset_key(data_path, loader_kwargs)
+                cache_actor = self._get_or_create_cache_actor(dataset_key)
 
                 load_start = time.perf_counter()
                 entry = ray.get(
@@ -326,7 +352,10 @@ class TimesFMExperiment(BaseRayTuneExperiment):
         )
         model_id = self._resolve_model_path(model_id)
         batch_size = int(config.get("batch_size", model_config.get("batch_size", 64)))
-        num_epochs = int(config.get("num_epochs", model_config.get("num_epochs", 3)))
+        num_epochs = (
+            1 if self._num_steps(config) is not None
+            else int(config.get("num_epochs", model_config.get("num_epochs", 3)))
+        )
         lr = float(config.get("lr", model_config.get("lr", 1e-4)))
         lora_r = int(config.get("lora_r", model_config.get("lora_r", 4)))
         lora_alpha = int(

@@ -184,27 +184,34 @@ run_model_gpu-limit/
 temp/
 
 # Experiment result data and raw job logs (large, regenerable by re-running
-# the pipelines under model_experiment/experiments/ against the datasets on
-# LANTA -- not source, shouldn't live in git history).
+# the pipelines under model_experiment/experiments/).
 results-*/
 log/
 model_experiment/experiments/*/logs/
 model_experiment/experiments/*/*/logs/
-docs/figures/out/
 
-# Ad hoc spreadsheet backups made before an in-place edit.
+# Internal material: paper figures, result spreadsheets, notes.
+docs/
+*.xlsx
 *.xlsx.bak-*
+PROGRESS-REPORT.md
+response.md
+/patchtst_gluonts_experiment/
 
-# Live, human-maintained job-approval gates (see each's own header comment)
-# -- a git snapshot goes stale the moment a new job is approved on LANTA,
-# and isn't needed to reproduce results (EXPERIMENTS.tsv is the catalogue
-# that matters for that; this only records a point-in-time approval state).
+# Job-submission bookkeeping and internal tooling.
 **/APPROVED.txt
+**/MANIFEST.md
+**/submitted.log
+**/agent/
+**/agent-local/
+model_experiment/experiments/ordering_study/poc/
+model_experiment/experiments/ordering_study/ENV_SETUP.md
+model_experiment/experiments/ordering_study/RUNBOOK.md
+model_experiment/experiments/ordering_study/preflight.sh
+model_experiment/experiments/ordering_study/audit_env.py
+model_experiment/experiments/main_study/EXPERIMENTS.tsv
+model_experiment/experiments/main_study/submit.sh
+model_experiment/experiments/main_study/*_local_model_config*.json
 
-# The blanket `.claude` rule above (for this project's own local settings)
-# would otherwise also swallow the restricted PoC agent's *deliberate*
-# permission allow/deny list -- that's real config, not local state, and a
-# parent-directory exclusion blocks a plain file-level negation, so the
-# directory itself must be un-ignored too.
-!model_experiment/experiments/**/.claude/
-!model_experiment/experiments/**/.claude/settings.json
+# Local agent instructions, not part of the repo.
+CLAUDE.md

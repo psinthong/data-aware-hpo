@@ -31,7 +31,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 import ray
-from gluonts.transform import SimpleTransformation
+from gluonts.transform import MapTransformation, SimpleTransformation
 
 # ---------------------------------------------------------------------------
 # GluonTS type aliases (mirrors gluonts.dataset)
@@ -94,6 +94,54 @@ class ShmSafeObservedValuesIndicator(SimpleTransformation):
             data[self.target_field] = target
 
         return data
+
+
+class SharedTimeFeatures(MapTransformation):
+    """
+    Drop-in replacement for gluonts.transform.AddTimeFeatures that hands every
+    series the same precomputed, read-only time-feature array.
+
+    Every series in a ShmGluonTSDataset shares one start and one length, so
+    its calendar features are identical across series -- yet AddTimeFeatures
+    builds a fresh (num_features, T) array per series, and with
+    train_model(cache_data=True) a trial keeps all of them alive. For TiDE on
+    the 40 GB file (862 series x 5.5M steps x 7 features) that is ~130 GB per
+    trial. Here the array is built once per dataset (put_time_features),
+    stored in Ray's object store, and shared zero-copy by every series and
+    every trial.
+
+    Any entry the shared array was not built for (other length or start,
+    e.g. prediction with pred_length appended) falls through to the original
+    AddTimeFeatures, so the values are always exactly what TiDE would compute.
+    """
+
+    def __init__(self, add_time_features, shared: np.ndarray, start) -> None:
+        self.original = add_time_features
+        self.shared = shared
+        self.start = start
+
+    def map_transform(self, data: DataEntry, is_train: bool) -> DataEntry:
+        o = self.original
+        if (
+            is_train
+            and data[o.target_field].shape[-1] == self.shared.shape[-1]
+            and data[o.start_field] == self.start
+        ):
+            data[o.output_field] = self.shared
+            return data
+        return o.map_transform(data, is_train)
+
+
+def build_time_features(add_time_features, start, n_timesteps: int) -> np.ndarray:
+    """Run GluonTS's own AddTimeFeatures once, at training length."""
+    o = add_time_features
+    entry = {o.start_field: start, o.target_field: np.empty(n_timesteps, dtype=np.float32)}
+    return o.map_transform(entry, is_train=True)[o.output_field]
+
+
+def put_time_features(add_time_features, start, n_timesteps: int) -> ray.ObjectRef:
+    """DataCacheActor builder (see get_or_attach): one shared copy per dataset."""
+    return ray.put(build_time_features(add_time_features, start, n_timesteps))
 
 
 # ===========================================================================
@@ -448,10 +496,15 @@ class ShmGluonTSDataset:
     # ---- Integration helper ----
 
     @staticmethod
-    def patch_estimator_transforms(estimator) -> None:
+    def patch_estimator_transforms(estimator, shared_time_features=None) -> None:
         """
         Monkey-patch a GluonTS estimator so its transform chain uses
         ShmSafeObservedValuesIndicator instead of AddObservedValuesIndicator.
+
+        With `shared_time_features=(array, start)` it also swaps
+        AddTimeFeatures for SharedTimeFeatures and drops a VstackFeatures
+        whose only input is its own output (np.vstack of one array is just a
+        copy), so every series shares the one array.
 
         This lets the estimator reuse the observed_values mask already yielded
         by the SHM dataset instead of recomputing another full-series mask.
@@ -474,8 +527,10 @@ class ShmGluonTSDataset:
             from gluonts.dataset.field_names import FieldName
             from gluonts.transform import (
                 AddObservedValuesIndicator,
+                AddTimeFeatures,
                 Chain,
                 SelectFields,
+                VstackFeatures,
             )
 
             original_chain = original_create()
@@ -507,6 +562,14 @@ class ShmGluonTSDataset:
                                 dummy_value=dummy_value,
                             )
                         )
+                    elif shared_time_features is not None and isinstance(t, AddTimeFeatures):
+                        new_transforms.append(SharedTimeFeatures(t, *shared_time_features))
+                    elif (
+                        shared_time_features is not None
+                        and isinstance(t, VstackFeatures)
+                        and list(t.input_fields) == [t.output_field]
+                    ):
+                        continue
                     else:
                         new_transforms.append(t)
                 return Chain(new_transforms)

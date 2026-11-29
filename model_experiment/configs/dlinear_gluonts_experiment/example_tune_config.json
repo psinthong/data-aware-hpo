@@ -27,7 +27,7 @@
         "type": "choice",
         "values": [
             "min",
-            "h"
+            "5min"
         ]
     },
     "ordered_search": {

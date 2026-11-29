@@ -108,6 +108,12 @@ so it can infer the other side from `--gbyte`.
 If `--output` points to a directory instead of a `.csv` file, the script creates
 a generated filename inside that directory.
 
+Check generated files (size, columns, rows derived from size; `EXACT=1` also counts lines):
+
+```bash
+./verify_datasets.sh dataset/*.csv
+```
+
 ## 2. Run Model Experiments
 
 Use [run_experiment.py](run_experiment.py) to run one model through Ray Tune.
@@ -191,6 +197,19 @@ clear error instead of silently falling back to normal loading.
 
 To make an unsupported model support SHM mode, implement
 `create_train_function_shm` on the experiment class.
+
+Two environment variables control the shared dataset cache (both unset by default):
+
+| Variable | Effect |
+|---|---|
+| `DATA_CACHE_MAX_ENTRIES=<n>` | bounds the cache to `n` datasets with LRU eviction, so dispatch order decides how often a dataset is re-parsed (ordering study) |
+| `DATA_CACHE_SHARD_BY_KEY=1` | one cache actor per dataset key instead of one shared actor, so concurrent trials don't queue behind a single actor (main study) |
+
+Self-check for the SHM transforms and cache actor (CPU only, a few seconds):
+
+```bash
+python -m utils.data_shm.check_shared_time_features
+```
 
 ### Ordered Search
 
